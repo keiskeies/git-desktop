@@ -1,0 +1,29 @@
+[package]
+name = "ai-git-bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "bench"
+path = "src/main.rs"
+
+[dependencies]
+git-core = { path = "../core" }
+git2.workspace = true
+gix.workspace = true
+
+# `rss` / `suspend` need a process-memory counter (DESIGN.md 3
+# "空闲内存 RSS < 150MB", "挂起仓库成本 ≤ 10MB"). DESIGN.md D37 fixes the
+# reading per platform: Windows reads K32GetProcessMemoryInfo's PrivateUsage;
+# Linux reads field 2 (resident pages) of /proc/<pid>/statm scaled by the OS
+# page size (queried via sysconf, never a constant) — hence libc there. Any
+# other target keeps the counter unimplemented and the benches print an
+# `unsupported` row and exit non-zero on purpose
+# (DESIGN.md D37: an explicit failure is the only acceptable shape when the
+# platform cannot measure; a silent pass is the worst outcome).
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

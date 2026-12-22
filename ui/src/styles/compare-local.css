@@ -1,0 +1,16 @@
+/*
+ * Compare-with-local dialog (DESIGN.md 2.14.2). Own file, imported by the component
+ * itself, on the rule failure.css states: a dialog's chrome does not belong in the
+ * shell stylesheet that every window paints on startup.
+ *
+ * No literal colours or fonts: everything resolves to tokens/theme/tokens.css.
+ */
+
+/* `.ag-compare-body` is a fixed two-column grid because the branch compare shows
+ * commits beside files. The checkout read has no commit column, and an empty
+ * second track would eat half the dialog width for nothing. Written as a compound
+ * selector so the override wins on specificity (two classes vs one) rather than on
+ * import order, which a bundler's module graph does not guarantee. */
+.ag-compare-body.ag-compare-body-single {
+  grid-template-columns: minmax(0, 1fr);
+}

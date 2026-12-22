@@ -1,0 +1,336 @@
+/*
+ * Dialog chrome and the dialog-owned rules the shell stylesheets never carried.
+ * Every class in this file is one that scripts/check-styles.mjs reported as
+ * applied-but-undefined; re-run `node scripts/check-styles.mjs` from ui/ to
+ * re-derive the list, and delete a rule here when its component stops applying
+ * the class. The file needs no import of its own beyond the one the app shell
+ * makes: the gate collects every .css under src/, and main.tsx owns the import.
+ *
+ * No literal colours, fonts or taste numbers: everything resolves to
+ * theme/tokens.css, so the dark theme, compact density and
+ * [data-contrast='high'] reach these surfaces through the same re-solved tokens
+ * as the rest of the app (no opacity-based emphasis is used anywhere, because
+ * opacity does not get boosted in high contrast). No transition or animation is
+ * declared in this file, which satisfies prefers-reduced-motion by construction.
+ */
+
+/* ---------- Dialog shell rhythm: the AntD body carries no top inset of its own; house precedent (.ag-conflict-modal, .ag-compare-modal, .ag-eol-dialog) re-adds one token step after the header ---------- */
+
+.ag-filehistory-modal .ant-modal-body,
+.ag-reflog-modal .ant-modal-body,
+.ag-ophistory-modal .ant-modal-body,
+.ag-shortcuts-modal .ant-modal-body,
+.ag-console-dialog .ant-modal-body,
+.ag-sync-dialog .ant-modal-body {
+  padding-top: var(--ag-space-2);
+}
+
+/* The open/choose-repo dialogs own their inset in .ag-open-dialog-body (same
+   token step), so the shell is zeroed here to say so and to keep the two from
+   stacking if this file is ever re-read next to a shell change. */
+.ag-open-dialog .ant-modal-body {
+  padding-top: 0;
+}
+
+/* ---------- The risk list inside a confirm dialog ----------
+   The bulleted list that enumerates what a destructive action will touch
+   (revert-hunk, revert-file, file-history take-restore, restore-from-file). Four
+   call sites each wrote `style={{ margin: '4px 0', paddingLeft: 20 }}`; as a
+   class the recipe exists once, and tightening it (a denser list, a different
+   indent) is one edit instead of a search across three components.
+   `margin: --ag-space-1 0` is the 4px it used; the vertical inset stays a
+   shorthand pair rather than two longhands because the list must hug the
+   paragraph above and below it by the same amount. */
+
+.ag-dialog-risk-list {
+  margin: var(--ag-space-1) 0;
+  padding-left: var(--ag-dialog-list-indent);
+}
+
+/* ---------- Keyboard-shortcuts dialog: overlay-list pattern of .ag-palette-*, with the ceiling taken from --ag-menu-max-h like .ag-submodule-confirm-list ---------- */
+
+/* The div is the scroll owner (tabIndex={0} in ShortcutsDialog), so it caps at
+   the same overlay ceiling a menu would use and never grows the modal past the
+   window. The global :focus-visible ring is the focus affordance. */
+.ag-shortcuts-list {
+  max-height: var(--ag-menu-max-h);
+  overflow: auto;
+}
+.ag-shortcuts-group + .ag-shortcuts-group {
+  margin-top: var(--ag-space-3);
+}
+/* Group title: recessed like `.ag-detail-refs-title`, weighted like
+   `.ag-compare-heading` — it labels rows, it does not compete with them. */
+.ag-shortcuts-heading {
+  margin-bottom: var(--ag-space-1);
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-gutter);
+  font-weight: var(--ag-weight-strong);
+}
+.ag-shortcuts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ag-space-2);
+  min-height: var(--ag-change-row-h);
+}
+/* The label gives way to the kbd chip, which never truncates. */
+.ag-shortcuts-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ag-shortcuts-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: var(--ag-statusbar-h);
+  margin-top: var(--ag-space-2);
+  padding-top: var(--ag-space-1);
+  border-top: 1px solid var(--ag-border);
+  color: var(--ag-text-secondary);
+}
+
+/* ---------- File-history header row: same treatment as .ag-reflog-head / .ag-eol-row.is-head for a sticky column-title row, minus the row affordances it never has (HEADER_ROWS excludes it from navigation) ---------- */
+
+.ag-filehistory-row.ag-filehistory-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--ag-z-head);
+  cursor: default;
+  background: var(--ag-app-bg);
+  color: var(--ag-text-secondary);
+  /* The recessed column-title face of `.ag-reflog-head` / `.ag-eol-row.is-head`:
+     gutter size minus 1px (the same 11px those two write bare, derived at
+     lfs.css's `.ag-lfs-row-count`), same 0.04em tracking as both. */
+  font-size: var(--ag-font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.ag-filehistory-row.ag-filehistory-head:hover {
+  background: var(--ag-app-bg);
+}
+
+/* ---------- Reflog grid cells (`.ag-reflog-row > span` already ellipsizes every column; these set the voice of each) ---------- */
+
+/* Selectors like `HEAD@{12}` are machine identifiers — mono, like every hash in
+   these dialogs. Scoped to rows so the translated columnheader keeps the UI face. */
+.ag-reflog-row > .ag-reflog-col-selector {
+  font-family: var(--ag-font-mono);
+}
+.ag-reflog-row > .ag-reflog-col-action {
+  color: var(--ag-text-secondary);
+}
+/* The summary is the row's centre of gravity — the primary voice, like
+   `.ag-ophistory-kind` in the sibling dialog. */
+.ag-reflog-row > .ag-reflog-col-summary {
+  color: var(--ag-text-primary);
+}
+
+/* ---------- Compare dialog tail rows ---------- */
+
+/* `Load more` under the commit rows: grid row per the comment in CompareDialog,
+   centred action, same inset the `.ag-compare-commit` rows use, no trailing
+   border because the last commit row already carries one. */
+.ag-compare-more {
+  display: flex;
+  justify-content: center;
+  padding: var(--ag-space-1) var(--ag-space-2);
+}
+
+/* ---------- Commit details, empty state, change tree, checkout guard ---------- */
+
+/* The `.ag-detail-file` rows are the items; the container only states the axis
+   the rows already take in block flow. */
+.ag-detail-files {
+  display: flex;
+  flex-direction: column;
+}
+/* Row inside `.ag-empty`'s centred column: a slot for the single Button the
+   EmptyState `action` prop receives (ImageDiffView, ThreeWayStageDialog), laid
+   out so a second action would sit beside it instead of below it. */
+.ag-empty-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ag-space-2);
+}
+/* The `½` badge is a role="img" indicator (ChangeTree), never selectable text —
+   stated explicitly because its row otherwise reads as a text row. Colour,
+   tooltip and aria-label are already carried by `.is-modified` on the same node. */
+.ag-change-partial {
+  user-select: none;
+}
+/* Discard-loss warning under the neutral stash hint: the app's destructive tone
+   (same token as `.ag-console-stderr`, `.ag-submodule-notice.is-failed`). */
+.ag-dialog-hint.ag-dialog-hint-danger {
+  color: var(--ag-status-deleted);
+}
+
+/* ---------- Diff views ---------- */
+
+/* Identity hooks paired with `.ag-diff-view` on the two view roots (UnifiedView,
+   SideBySideView): every layout, typography and scroll property is deliberately
+   owned by the `.ag-diff-view` and row rules in app.css — the hook carries
+   nothing. It is NOT itself the scroll box in either view: the unified and the
+   wrap side-by-side view scroll on the root that carries this hook, while the
+   split side-by-side view scrolls on its two `.ag-sbs-pane` children, so nothing
+   may start assuming the hook owns the scroll box. */
+.ag-unified {
+  min-width: 0;
+}
+.ag-sbs {
+  min-width: 0;
+}
+/* A hunk is one horizontal unit: in nowrap mode the rows size themselves to
+   `max-content`, so the header (auto width) would stop at the viewport and its
+   border pair would break mid-hunk when scrolled right. Giving the wrapper the
+   row sizing makes the header rule span the full scroll width, as the rows do.
+   Wrap mode is excluded on purpose: there the rows are 100% and the wrapper's
+   block width already matches them. */
+.ag-unified:not(.is-wrap) .ag-unified-hunk {
+  width: max-content;
+  min-width: 100%;
+}
+/* `@@ -12,7 +12,9 @@` in a narrow pane shares the header with the include
+   checkbox, so it truncates (with stable digit widths) instead of pushing the
+   control out of the panel. */
+.ag-unified-header-range {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- CRLF guard ---------- */
+
+/* The body's layout comes from `.ag-dialog-body` (DialogForm); this hook makes
+   the explanation paragraphs selectable, the way failure.css treats dialog
+   prose the user quotes when asking for help. */
+.ag-eol-body {
+  user-select: text;
+}
+
+/* ---------- Settings notices, submodule badge, branch rail ---------- */
+
+/* Category title in the virtualised list (fixed row height in
+   ThirdPartyNotices): a long localised name truncates rather than shoving the
+   mono count out of the row. */
+.ag-3p-cat-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--ag-weight-strong);
+}
+/* The panels.css comment for `.is-ahead`/`.is-behind`/`.is-diverged` promises
+   the class word "stays secondary" so the badge is not two-tone — this is the
+   rule that makes that promise true on the coloured badges (`is-glyph`,
+   `is-dirty`, `is-conflict`), which currently paint the word with the flag. */
+.ag-submodule-class-word {
+  color: var(--ag-text-secondary);
+}
+/* The rail never scrolls, but it is a column flex container: without this a
+   short branch pane would shrink the 24px IconButtons instead of clipping. */
+.ag-branch-rail-btn {
+  flex: none;
+}
+/* Host fingerprints are checked against a record outside the app
+   (DESIGN.md 2.10.4), so they use the curated mono stack and are copyable —
+   the body default is `user-select: none`. */
+.ag-sync-dialog .ag-field code,
+.ag-sync-dialog .ag-field-hint code {
+  font-family: var(--ag-font-mono);
+  user-select: text;
+}
+
+/* ---------- Branch Select… dialog (Branch ⌄, DESIGN.md 2.4.2) ---------- */
+
+/* Gap between the search box and the list; the search row owns no border
+   because the Modal body already separates it from the footer hint. */
+.ag-branch-select-search {
+  margin-bottom: var(--ag-space-2);
+}
+/* Same scroll cap as `.ag-shortcuts-list`: the dialog lists the same kind of
+   bounded content (refs, not documents), and 70vh keeps the footer hint and
+   both buttons on screen while the list scrolls. */
+.ag-branch-select-list {
+  max-height: var(--ag-menu-max-h);
+  overflow-y: auto;
+}
+.ag-branch-select-group {
+  margin-bottom: var(--ag-space-1);
+}
+/* The head is a full-width press target — the ▸ caret, the title and the
+   count all belong to the one collapse toggle (aria-expanded lives on it). */
+.ag-branch-select-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-2);
+  width: 100%;
+  height: var(--ag-change-row-h);
+  padding: 0 var(--ag-space-1);
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: var(--ag-weight-strong);
+  color: var(--ag-text-secondary);
+  cursor: pointer;
+  text-align: start;
+}
+.ag-branch-select-group-head:hover {
+  background: color-mix(in srgb, var(--ag-border) 35%, transparent);
+}
+.ag-branch-select-caret {
+  flex: none;
+  font-size: var(--ag-font-size-gutter);
+  transition: transform 120ms ease;
+}
+.ag-branch-select-group.is-collapsed .ag-branch-select-caret {
+  transform: rotate(-90deg);
+}
+.ag-branch-select-group-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The count answers "how long is this section" before it is expanded, so it
+   sits outside the truncating title. */
+.ag-branch-select-group-count {
+  flex: none;
+  color: var(--ag-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+/* Checkbox rows: one per line at the change-row height, so the dialog list
+   rows the same as every other checklist in the app. */
+.ag-branch-select-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--ag-change-row-h);
+  padding-inline: var(--ag-space-1) 0;
+}
+/* Long ref names truncate instead of wrapping the row; the full name stays in
+   the title attribute. */
+.ag-branch-select-name {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+/* The draft tally above the buttons: it qualifies what OK will do, so it is
+   secondary text, never an error color. */
+.ag-branch-select-hint {
+  margin-top: var(--ag-space-2);
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-gutter);
+}

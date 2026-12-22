@@ -1,0 +1,271 @@
+/*
+ * Inline editor (DESIGN.md 2.3 row ⑨ 「✎ 编辑 | 在 diff 中内联编辑」).
+ * Replaces the diff body of one tab to edit that one working-tree file in place.
+ *
+ * Values come from ../theme/tokens.css only, with the one exception spelled out
+ * under 「vertical budget」 below — this file invents no number. Colour rule:
+ * the app has no danger/error token, so the refusal strip carries layout only
+ * and `.ag-form-error` (app.css:1206, `--ag-status-deleted`) supplies the red.
+ */
+
+/* The panel replaces `.ag-diff-view` inside `.ag-diff-content`, which is itself
+   a `flex: 1; min-height: 0` column (app.css:1487); `.ag-image-diff`
+   (diff-image.css:13) is the established sibling for exactly this shape.
+   panel-bg so swapping this panel in for the diff body does not flash a
+   different surface (`.ag-diff-view` is panel-bg, app.css:1545). Horizontal
+   inset is the space-3 the diff banners use (app.css:3110). */
+.ag-inline-edit {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-2);
+  padding: var(--ag-space-2) var(--ag-space-3);
+  background: var(--ag-panel-bg);
+}
+
+/* Every open editor stays mounted and the inactive ones are hidden, because an
+   editor that unmounts on a tab switch loses the text the close guard is still
+   reporting as unsaved (`components/diff/InlineEditSurface.tsx`'s `visible`). The
+   panel's own `display: flex` above outranks the UA rule for `[hidden]`, so hiding
+   has to be restated rather than assumed. */
+.ag-inline-edit[hidden] {
+  display: none;
+}
+
+/* Vertical budget, derived the way diff-threeway.css:23-34 derives its share,
+   except this panel needs no vh at all: the parent `.ag-diff-content` already
+   absorbs the viewport, so the honest split is "everything that must not scroll
+   is flex:none, the textarea is the only flexed child". Sanity check at the
+   smallest window DESIGN.md:1255 fixes (700px tall): 700 minus the chrome above
+   the content area (--ag-header-h 44 + --ag-diff-tabs-h 40 + --ag-diff-toolbar-h
+   40 + --ag-statusbar-h 24 = 148) leaves ~552px for the panel. Its non-scrolling
+   rows at that window are bar (~--ag-action-btn-h 32) + hint (~18, the 1.4
+   --ag-leading-ui D233 tightened) + controls (label 11 + --ag-space-1 4 +
+   antd Select at the same 32 + note ~17 ≈ 64) + footer (~32) + panel padding
+   (2 × --ag-space-2) + five panel gaps (5 × --ag-space-2 = 40) ≈ 202px, so the
+   textarea keeps ~350px — still ~19 whole --ag-diff-row-h lines at the 18px
+   D233 tightened, and ~14 lines even when one notice (~36) and the
+   error strip (~48) also render. The footer can therefore never be pushed
+   off-screen at the minimum window. */
+
+.ag-inline-edit-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-2);
+  flex: none;
+  min-width: 0;
+}
+
+/* File facts as pills: the pill treatment of `.ag-open-error-path`
+   (app.css:142-153) — pill-bg, radius, the secondary-metadata size
+   `--ag-font-size-gutter` that diff-conflict.css:23-24 establishes for
+   annotating numbers. Wrap rather than ellipsize: "Line endings: CRLF"
+   truncated to "Line endin…" stops being the warning it exists to give. */
+.ag-inline-edit-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ag-space-1) var(--ag-space-2);
+  min-width: 0;
+}
+
+.ag-inline-edit-fact {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  padding: 0 var(--ag-space-2);
+  border-radius: var(--ag-radius);
+  background: var(--ag-pill-bg);
+  font-size: var(--ag-font-size-gutter);
+}
+
+.ag-inline-edit-fact-label {
+  color: var(--ag-text-secondary);
+}
+
+/* Mono because the value quotes bytes of the file (LF / CRLF / counts) — the
+   project's "machine content" voice, cf. `.ag-form-error-detail` (app.css:1210)
+   and every diff gutter. */
+.ag-inline-edit-fact-value {
+  font-family: var(--ag-font-mono);
+  color: var(--ag-text-primary);
+}
+
+/* Push-right of the action group: the same `margin-left: auto` the trailing
+   toolbar groups use (app.css:1420, diff-image.css:35); the buttons keep their
+   own width, the facts row absorbs the squeeze. */
+.ag-inline-edit-bar-actions {
+  margin-left: auto;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+}
+
+/* Prose, not file content: the default UI font and the explanatory-secondary
+   voice of `.ag-3way-hint` (diff-threeway.css:57). This is the weakest of the
+   three text tiers in this panel — it explains, it does not warn. */
+.ag-inline-edit-hint {
+  flex: none;
+  min-width: 0;
+  color: var(--ag-text-secondary);
+}
+
+.ag-inline-edit-notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-1);
+  flex: none;
+}
+
+/* Collapses the container when the TSX keeps it mounted with no notices, so an
+   empty wrapper never spends a panel gap of vertical space. */
+.ag-inline-edit-notices:empty {
+  display: none;
+}
+
+/* The warning tier: stronger than the hint (which is plain secondary text) and
+   weaker than `.ag-form-error` (solid deleted-red prose). It gets a *fill* and
+   no coloured text, so it reads as "mind this consequence" rather than "this
+   failed". The tint is the app's established accent-over-panel recipe at the
+   established 12% (diff-threeway.css:235) — no new percentage; the neutral
+   `--ag-border` hairline is the same one `.ag-3way-notice` draws
+   (diff-threeway.css:307-308). */
+.ag-inline-edit-notice {
+  padding: var(--ag-space-1) var(--ag-space-2);
+  border: 1px solid var(--ag-border); /* 1px = the hairline every app.css rule uses */
+  border-radius: var(--ag-radius);
+  background: color-mix(in srgb, var(--ag-accent) 12%, var(--ag-panel-bg));
+  color: var(--ag-text-primary);
+}
+
+/* The primary surface. The mono/size/line-box triple is `.ag-diff-view`'s own
+   (app.css:1542-1544): line-height MUST be `--ag-diff-row-h` so a line here
+   sits on the same row grid as the diff rows the user just came from — the
+   eye should not have to re-learn a leading when the view swaps. `pre` for the
+   same reason as `.ag-conflict-textarea` (app.css:3773): it edits file bytes,
+   and a soft-wrapped line is no longer the line git addresses. The fill comes
+   from being the panel's only flexed child; `min-height: 0` is the flex idiom
+   app.css uses so it shrinks instead of pushing the footer away. Border/radius/
+   surface mirror the editable cell `.ag-3way-mid` (diff-threeway.css:205-217):
+   the card's own white is what marks "you type here". */
+.ag-inline-edit-area {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  /* Resize is off, not `vertical`: the textarea already fills the panel's
+     remaining height by flex, so a drag handle only fights the layout that
+     exists to keep the footer on screen (cf. diff-threeway.css:206-209). */
+  resize: none;
+  overflow: auto;
+  padding: var(--ag-space-1) var(--ag-space-2);
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  background: var(--ag-panel-bg);
+  color: var(--ag-text-primary);
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-code);
+  line-height: var(--ag-diff-row-h);
+  white-space: pre;
+  /* Kills the global `:focus-visible` outline (app.css:44) only to replace it
+     with the app's own textarea ring below — the same trade
+     `.ag-conflict-textarea` makes (app.css:3775). */
+  outline: none;
+}
+
+/* The app's textarea focus ring, copied from app.css:3777-3780. The ring colour
+   token is `--ag-focus-ring`, the accent-tracking step ("跟随 accent",
+   tokens.css:293); the 30% alpha of the halo is part of that copied recipe. */
+.ag-inline-edit-area:focus {
+  border-color: var(--ag-focus-ring);
+  box-shadow: 0 0 0 var(--ag-focus-width) color-mix(in srgb, var(--ag-focus-ring) 30%, transparent);
+}
+
+/* A read is in flight and the textarea is `disabled`; 0.6 is the app's disabled
+   step (`.ag-commit-actions .ant-btn:disabled` app.css:1203,
+   `.ag-open-primary:disabled` app.css:2546). Dimming the surface rather than
+   colouring one word (the `.ag-repo-tab.is-loading` trick, app.css:334) is
+   right here because the whole editor, not one label, is momentarily dead. */
+.ag-inline-edit.is-loading .ag-inline-edit-area {
+  opacity: 0.6;
+}
+
+.ag-inline-edit-controls {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ag-space-3);
+  flex: none;
+  min-width: 0;
+}
+
+/* Label above, antd Select under, note last: the label/stack pattern of
+   `.ag-3way-cell-tag` (diff-threeway.css:155). No width here — the two Selects
+   set their own widths, this file must not outvote them. */
+.ag-inline-edit-control {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ag-space-1);
+  min-width: 0;
+}
+
+/* The app's 11px label step (`.ag-shortcut-hint`, app.css:495): these are a
+   control's label and its qualifier, not body copy. */
+.ag-inline-edit-control-label {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-xs);
+}
+
+.ag-inline-edit-control-note {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-xs);
+}
+
+/* A refusal or a fault. Layout only, deliberately: the red comes from the
+   `.ag-form-error` / `.ag-form-error-detail` inside (app.css:1206-1219,
+   `--ag-status-deleted`), and this app has no error-coloured border or fill —
+   the neutral hairline is the one `.ag-ignore-error` (app.css:4697) keeps too,
+   so the sentence stays the only red thing on the screen. */
+.ag-inline-edit-error {
+  flex: none;
+  padding: var(--ag-space-2) var(--ag-space-3);
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+}
+
+.ag-inline-edit-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-2);
+  flex: none;
+}
+
+/* Base voice is the neutral one — "nothing is wrong yet" is what
+   `.ag-ignore-dirty` (app.css:4676-4682) says about an unsaved buffer. */
+.ag-inline-edit-dirty {
+  flex: none;
+  color: var(--ag-text-secondary);
+}
+
+/* The app's "unsaved local work" emphasis: `--ag-status-modified` is the
+   palette's draft hue (`.ag-tab-draft`, app.css:308-319), explicitly *not* the
+   amber of `.ag-status-dot.is-dirty`, which means uncommitted files on disk.
+   600 is the emphasis step app.css:138 uses. The span only renders while dirty;
+   the state class is what opts it into colour so the sentence's voice lives in
+   one place. */
+.ag-inline-edit.is-dirty .ag-inline-edit-dirty {
+  color: var(--ag-status-modified);
+  font-weight: var(--ag-weight-strong);
+}
+
+/* Live UTF-8 byte estimate: numbers the editor measures, so the mono +
+   gutter-size + secondary treatment of `.ag-image-caption`
+   (diff-image.css:87-93); `margin-left: auto` is the app's push-right so the
+   Save button lands at the far edge after it. */
+.ag-inline-edit-size {
+  margin-left: auto;
+  flex: none;
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-secondary);
+}

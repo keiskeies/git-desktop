@@ -1,0 +1,39 @@
+# Tauri command handlers naturally take state + channel + wire payload; keep one
+# project-wide threshold instead of per-function allows (see DESIGN.md 4.12).
+too-many-arguments-threshold = 10
+
+# The engine's error currencies carry a bounded recovery descriptor and sit over
+# clippy's default threshold of 128 bytes: `GitError` (392 reports in the round-91 full
+# run, all "at least 152 bytes", all in the ports/adapters lane), `ApiError` (547
+# reports, "at least 176 bytes", app/api lane) and `SubmitError`, which holds an
+# `ApiError` in `Failed` and therefore cannot be smaller than one (4 reports). The
+# remaining `result_large_err` reports nest one of these three; inventory in
+# .tmp/r91-lintinv.txt.
+#
+# Paths must be fully qualified from the crate identifier, which is the manifest name
+# with the dash replaced: `git_core::…`. Measured against clippy 0.1.96 in a scratch
+# crate (`.tmp/r91-cfgprobe`, three identical oversized error types named with three
+# spellings): `crate::ports::BigA` and `ports::BigB` both still linted, `BigC` written
+# `cfgprobe::ports::BigC` went silent. The same control proves the file is read at all —
+# a ten-parameter function with no `allow` stays quiet only while
+# `too-many-arguments-threshold = 10` is honoured. Worth stating because a
+# non-matching entry is skipped without any diagnostic: the two earlier guesses here
+# (`crate::…` then the crate-relative form clippy *prints* in its message) each left all
+# 943 reports untouched and looked identical to "option does nothing".
+#
+# Raising the *threshold* was rejected: it suppresses `result_large_err` for every
+# type, so a future 400-byte error could arrive unnoticed. Naming the types keeps
+# clippy's own default in force for everything else. Boxing the largest field instead
+# (`Option<Recovery>` 40 → 8 would bring `GitError` to 120) was rejected on substance,
+# not effort: DESIGN.md 2.10.4 makes that descriptor the one executable action the
+# failure dialog renders, it is already boxed on the wire (`ApiError::recovery`), 143
+# sites construct it, and the failure path is exactly where an allocation is least
+# welcome and least measurable. `const _: () = assert!(…)` pins next to each type make
+# a size change fail the build, which is what lets this exemption be set once instead of
+# re-litigated — an exemption for a type that has since shrunk below the threshold would
+# be dead weight that also hides any regrowth.
+large-error-ignored = [
+    "git_core::ports::GitError",
+    "git_core::api::ApiError",
+    "git_core::app::executors::SubmitError",
+]

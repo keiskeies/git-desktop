@@ -1,0 +1,46 @@
+{
+  "name": "ai-git-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b --pretty false",
+    "check-i18n": "node scripts/check-i18n.mjs",
+    "check-bindings": "node scripts/check-bindings.mjs",
+    "check-styles": "node scripts/check-styles.mjs",
+    "check-values": "node scripts/check-values.mjs",
+    "check-pseudolocale": "node scripts/check-pseudolocale.mjs",
+    "check-citations": "node ../scripts/check-citations.mjs",
+    "check-coordinates": "node ../scripts/check-coordinates.mjs",
+    "check-coordinates:self-test": "node ../scripts/check-coordinates.mjs --self-test",
+    "check-tables": "node ../scripts/check-tables.mjs",
+    "check-tables:self-test": "node ../scripts/check-tables.mjs --self-test",
+    "licenses": "node ../scripts/licenses.mjs",
+    "licenses:check": "node ../scripts/licenses.mjs --check",
+    "test": "node --test --import ./scripts/test-loader.mjs \"src/**/__tests__/**/*.test.ts\" \"src/**/__tests__/**/*.test.tsx\""
+  },
+  "dependencies": {
+    "@ant-design/icons": "^5.5.1",
+    "@tanstack/react-virtual": "^3.10.8",
+    "@tauri-apps/api": "^2.1.0",
+    "@tauri-apps/plugin-dialog": "^2.2.0",
+    "antd": "^5.22.0",
+    "highlight.js": "^11.13.0",
+    "i18next": "^24.0.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-i18next": "^15.1.0",
+    "zustand": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.3",
+    "esbuild": "^0.25.12",
+    "jsdom": "^29.1.1",
+    "typescript": "~5.6.3",
+    "vite": "^6.0.0"
+  }
+}

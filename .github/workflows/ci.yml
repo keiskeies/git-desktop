@@ -1,0 +1,379 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Manual entry point: lets a human re-run the gates on an arbitrary ref
+  # without pushing (same checks, no schedule dependency).
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  rust:
+    name: rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build UI (required by the Tauri shell's embedded dist)
+        run: |
+          npm ci --prefix ui
+          npm run build --prefix ui
+      - uses: Swatinem/rust-cache@v2
+      - name: Install toolchain
+        run: rustup show
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy (deny warnings)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: Unit + integration tests
+        run: cargo test --workspace
+
+  ui:
+    name: ui build
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      # The UI contract file is hand-written, so it is diffed against the Rust
+      # sources that define the wire format (DESIGN.md 4.10).
+      # The gate must reject the drift it claims to catch; a guard that cannot
+      # fail is not a guard.
+      - run: npm run check-bindings -- --self-test
+      - run: npm run check-bindings
+      - run: npm run check-i18n
+      # A class the stylesheets never mention is not an error, a warning or a type
+      # error: the panel just ships with browser defaults (DESIGN.md D92). Same
+      # argument as the two gates above — the drift is silent, the check is cheap,
+      # so the only reason it would ever be missing is that nobody made it red.
+      # Wired in once the 73 pre-existing orphans were cleared, because a check
+      # that is red on arrival teaches everyone to ignore CI.
+      - run: npm run check-styles -- --self-test
+      - run: npm run check-styles
+      # The other half of the same defect: `check-styles` asks whether a class exists,
+      # this asks whether the rule's *number* came from the token table. A hardcoded
+      # `padding: 7px` renders correctly, typechecks, and survives every gate above, so
+      # the scale silently stops being the scale one rule at a time. Exceptions live in
+      # a visible BASELINE list with a reason each, and an unused entry fails as stale,
+      # so the list shrinks instead of accreting.
+      - run: npm run check-values -- --self-test
+      - run: npm run check-values
+      # `check-i18n` proves every key exists in both catalogues; this proves the catalogues
+      # survive the thing they exist for — a locale that inflates every string. A label that
+      # bypasses `t()` is invisible at 1× magnification and ships as truncated chrome on a
+      # user's machine in German, which is exactly the failure the i18n gate cannot see.
+      - run: npm run check-pseudolocale -- --self-test
+      - run: npm run check-pseudolocale
+      # The UI's own unit tests: reducers, formatters, and the contract mirrors that read the
+      # Rust literals instead of restating them. This is the largest test count in the repo
+      # (1 180, measured 5.3 s) and until now it only ever ran by hand — so a `ui/src/lib`
+      # signature could change with nothing in CI objecting.
+      - run: npm test
+      - run: npm run build
+
+  # Exactly which DESIGN.md 3 rows this job gates: 6 of the table's 13 (ci.yml's
+  # bench + memory-budgets jobs together gate 8; with bench.yml's diff-rss and
+  # cold-open the table's gated rows total 10 — bench.yml's header owns those).
+  # Directly (the row's own quantity, same fixture the row names): status
+  # (全量/热) and incremental status. As labelled proxies (the row's real
+  # quantity is not CI-measurable, so the step times a declared stand-in and
+  # names it as one — log-page stands in for "Log 滚动 60fps", open-warm for
+  # "冷启动 TTI" on a 1-commit warm fixture, diff-compute for "Diff 渲染",
+  # switch for "切换仓库"; each proxy is declared by the bench itself in a `#`
+  # line or doc next to the number). Not gated anywhere: 冷启动 TTI's real
+  # quantity, Log 滚动's frame rate, Diff 渲染's paint, 操作反馈 < 50ms, 主题
+  # 切换, 布局拖拽, 语言切换, and the two memory rows (own job below).
+  # Machine class: this gates on GitHub-hosted ubuntu-22.04 runners only
+  # (shared 2-core x86 VMs, CPU share is oversold). The thresholds are priced
+  # for that machine class; the same binary on a Windows dev box or a beefier
+  # machine produces numbers that are NOT comparable to these — do not read a
+  # local millisecond figure as a CI pass/fail, or a CI figure as Windows
+  # performance. Windows is deliberately not gated here: cross-OS thresholds
+  # would be an unmeasured claim, not a budget.
+  bench:
+    name: 'perf gates: 6/13 DESIGN.md 3 rows on shared ubuntu-22.04 (2 direct, 4 labelled proxies)'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build bench
+        run: cargo build --release -p ai-git-bench
+      - name: 'Status (100k files, hot): < 2s — DESIGN.md 3 row measured directly'
+        run: ./target/release/bench status 100000
+      - name: 'Log page proxy for "Log 滚动 60fps": 1000-row fetch over 1M commits < 100ms'
+        run: ./target/release/bench log 1000000
+      # Proxy (D37 ①): the bench times a warm-process gix open on a 1-commit
+      # fixture and prints an `open-warm` row with a `#` scope line saying what
+      # it is not — it is NOT §3's cold-start TTI (no process start, no
+      # 500k-commit history, warm caches). The step name says the same.
+      - name: 'Open-warm proxy for "冷启动 TTI": 100k-file warm open < 300ms'
+        run: ./target/release/bench open 100000
+      - name: 'Incremental status (1 file, warm): < 300ms — DESIGN.md 3 row measured directly'
+        run: ./target/release/bench incremental 100000
+      # §3 "Diff 渲染 | 10k 行文件 | < 100ms" — a compute proxy (DESIGN.md D37 ①):
+      # the step times gix read + Myers DTO compute, the exact calls the diff
+      # viewer's request path runs before the frontend gets its DTO; the
+      # webview paint is not CI-measurable and the bench prints that
+      # declaration next to the timing, so the step name must not claim "render".
+      - name: 'Diff compute proxy for "Diff 渲染": 10k-line file < 100ms'
+        run: ./target/release/bench diff 10000
+      # §3 "切换仓库 | Suspended → Active 快照首屏 | < 100ms" — cache-first reopen
+      # of 5 suspended repos through the snapshot layer (the router's session
+      # LRU is M4, so this is the documented proxy of D37 ③; the reported
+      # number is the per-repo average of the cache-first first paint).
+      - name: 'Switch repo "Suspended → Active 快照首屏": 5 repos < 100ms per repo'
+        run: ./target/release/bench switch 5
+
+  # The two memory budgets of DESIGN.md 3 ("空闲内存 RSS < 150MB", "挂起仓库
+  # 成本 ≤ 10MB"), in their own job because they gate on resident bytes, not
+  # milliseconds, while the timing rows live with their §3 siblings in the
+  # bench job above — D37 gates every §3 row on CI, and a row excluded from CI
+  # is indistinguishable from a row that silently broke. These two rows are
+  # measured directly (their own quantity), not proxied; the other 11 §3 rows
+  # are gated (directly or proxied) in the bench job or not at all — see the
+  # bench job's comment for the exact 6/13 breakdown.
+  # Machine class: ubuntu-22.04 shared runners only. The counters here are
+  # Linux procfs readings (statm resident pages); Windows `PrivateUsage` is a
+  # different quantity by D37 and is not gated, so no cross-OS comparability
+  # is claimed for these byte figures either.
+  # D37 ④ registers no measured numbers, so no local headroom margin is
+  # claimed for any step here: until a run reports values there are no
+  # values. If CPU steal ever makes a step flap, the honest response is to
+  # investigate the regression, not to drop the step. The steps here use the
+  # bench's small built-in fixtures (200-file repos); the 100k-file / 1M-commit
+  # sizes
+  # in the job above belong to the status/log rows and would only slow this
+  # job down without changing what the memory rows measure.
+  memory-budgets:
+    name: 'memory gates: 2/13 DESIGN.md 3 rows on ubuntu-22.04, measured directly'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build bench
+        run: cargo build --release -p ai-git-bench
+      # "空闲内存 RSS | 打开仓库、无操作 | < 150MB": spawns a child that opens one
+      # repo and paints one snapshot, then reads its D37 counter from outside
+      # via /proc/<pid>/statm. On Linux the counter always exists, so exit 1
+      # here can only mean a real budget miss — never a missing measurement.
+      - name: Idle RSS of one opened repo < 150MB
+        run: ./target/release/bench rss
+      # "挂起仓库成本 | 每个非活动仓库（无监听、无内存缓存） | ≤ 10MB": 5 repos is
+      # half of DESIGN.md 4.7's 10-tab cap. The bench charges the peak resident
+      # memory of five fully-live coexisting sessions — an upper bound for the
+      # snapshot-only retention the M4 suspended state will keep — so a CI
+      # pass here also proves the budget for the smaller real state. The
+      # baseline is sampled after malloc_trim(0) (see process_memory.rs):
+      # without it glibc's retained-after-free pages would inflate the baseline
+      # and bias the delta downward toward a fake pass.
+      - name: Suspended cost <= 10MB per repo (5 repos)
+        run: ./target/release/bench suspend 5
+
+  tauri:
+    name: tauri build smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: UI dependencies
+        run: npm ci --prefix ui
+      - name: Build UI
+        run: npm run build --prefix ui
+      - name: Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Build (no bundle)
+        run: cargo tauri build --no-bundle --config '{"build":{"beforeBuildCommand":""}}'
+
+  # Fixture/corpus integrity gate (DESIGN.md 4.10: the EOL matrix fixture and
+  # the error-output corpora are hand-measured data the tests reason ABOUT, so
+  # a silently truncated or CRLF-mangled copy is a false green in every suite
+  # that trusts them). Runs on ubuntu-22.04 only, as its own tiny job:
+  # - ubuntu-only is deliberate, not laziness. The fixtures are byte-measured
+  #   LF files; the GitHub-hosted Windows checkout can apply core.autocrlf
+  #   conversion (docs.github.com/en/actions/tutorials/automate-tasks/manage-branches —
+  #   Windows runners check out with autocrlf defaults), which would make the
+  #   "no CR" assertion fire on perfectly good repo content. The repo has no
+  #   .gitattributes to pin LF (adding one is out of this job's file set; see
+  #   nightly report), so the gate asserts the canonical Linux reading.
+  # - its own job because it needs no toolchain: pure stdlib python over a
+  #   handful of files, seconds long, and a fixture failure must be
+  #   attributable without scrolling past fmt/clippy noise.
+  # python3 is preinstalled on ubuntu-22.04 runners (Ubuntu 22.04 ships
+  # /usr/bin/python3, packages.ubuntu.com/jammy/python3); no setup-python is
+  # needed because the script is stdlib-only (no pyyaml import).
+  fixture-gate:
+    name: 'fixture gate: EOL matrix + error corpora well-formed (ubuntu-22.04, LF canonical)'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check fixtures and corpora
+        run: python3 scripts/ci/check-fixtures.py .
+
+  # DESIGN.md citation gate (D125): every `DESIGN.md <section>` / `DESIGN.md <D-id>`
+  # in a source comment must name a heading / decision row that exists, and any
+  # 「…」 glued to it must appear verbatim inside that region. Numeric line anchors
+  # are retired because the doc grows every round and a line number silently comes to
+  # mean something else — 287 of them were measured adrift before this gate existed.
+  # Its own job, like fixture-gate above: stdlib-only node, seconds long, and a
+  # spec-integrity failure should be attributable without scrolling past fmt/clippy.
+  # Runs from the repo root (the script scans core/ + ui/ + src-tauri/ + scripts/),
+  # so it needs no `working-directory` and no npm install.
+  citation-gate:
+    name: 'citation gate: DESIGN.md section/D-id anchors resolve, quotes verbatim'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Same doctrine as check-bindings/check-styles: a guard that cannot fail is not
+      # a guard, so the injected-drift fixtures run before the real scan.
+      - name: Self-test (injected drift must fire every code)
+        run: node scripts/check-citations.mjs --self-test
+      - name: Scan the tree
+        run: node scripts/check-citations.mjs
+
+  # The other direction of the same contract. `citation-gate` proves that a `DESIGN.md §x`
+  # written in a source comment names a section that exists; this proves that a
+  # `symbol`（`file.rs:123`） written in DESIGN.md still lands on that symbol. Code moves and
+  # the coordinate stays, so a stale pointer sends a reader into unrelated code and they edit
+  # the wrong function — worse than a missing pointer, because nothing tells them to look.
+  # Runs from the repo root for the same reason as citation-gate: it walks core/ + ui/ +
+  # src-tauri/ + scripts/, needs no install, and a dependency citation
+  # (`tauri-utils-<semver>/…`) is skipped rather than reported when the runner has no cargo
+  # registry — "not on this machine" is not a documentation defect.
+  coordinate-gate:
+    name: 'coordinate gate: DESIGN.md implementation pointers still point at their symbol'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Self-test (real files, deliberately wrong coordinates must fire)
+        run: node scripts/check-coordinates.mjs --self-test
+      - name: Scan the normative body of DESIGN.md
+        run: node scripts/check-coordinates.mjs
+
+  # The same rot in the other unit. `coordinate-gate` guards line-number pointers; DESIGN.md
+  # also proves work done with *counts* — 「`update.rs`（2003 行、13 条单测」「对盘 142 个」— and
+  # those rot the same way, silently, one commit after they were true. The doc records finding
+  # two of them by hand before this gate existed, and one more in the round that wired it up:
+  # a count in the gate's own self-test that had gone stale while the gate itself stayed green.
+  # Root-level job for the same reasons as the two above: the walk covers core/ + ui/ +
+  # src-tauri/, and it needs no install.
+  count-gate:
+    name: 'count gate: DESIGN.md numeric evidence (lines / unit tests / variants) matches disk'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Self-test (derived fixtures must stay silent, perturbed twins must fire)
+        run: node scripts/check-metrics.mjs --self-test
+      - name: Scan the normative body of DESIGN.md
+        run: node scripts/check-metrics.mjs
+
+  # The same rot in a third unit. citation-gate proves a `DESIGN.md §x` in a comment names a
+  # section; coordinate-gate proves a `symbol`（`file.rs:123`） still lands on that symbol;
+  # count-gate proves a count still matches disk. None of them looked at whether a row parses:
+  # Markdown splits a cell on any unescaped `|`, including one inside `inline code`, which is
+  # where they hide in this doc because the prose cites code through a pipe. An over-split row
+  # still renders, so a reader sees a plausible table whose columns silently shifted and whose
+  # tail vanished — the defect is invisible on the page, which is the property all three gates
+  # exist to remove. Built the day two rows were found this way（195 行决策表里的一行被拆成 8
+  # 格、§12 的一行被拆成 6 格），and those two rows sit in dated sections: had this job copied
+  # the siblings' §10/§11/§12 exemption it would have printed them and gone green, so shape
+  # findings fail everywhere — escaping `\|` renders back to `|`, so a shape fix cannot falsify
+  # a record and has no reason to be excused in one.
+  table-gate:
+    name: 'table gate: every DESIGN.md pipe table parses as its declared column count'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Self-test (escaped and raw pipe twins must stay silent / fire)
+        run: node scripts/check-tables.mjs --self-test
+      - name: Scan every table in DESIGN.md
+        run: node scripts/check-tables.mjs
+
+  # Third-party notice freshness gate. The two committed inventories under ui/src/data
+  # must be byte-identical to what `node scripts/licenses.mjs` derives from Cargo.lock,
+  # ui/package-lock.json and the licence files cargo has unpacked under CARGO_HOME;
+  # --check regenerates in memory and byte-compares (licenses.mjs:768-782), printing a
+  # STALE line per drifted file. Measured on this round's tree: exit 1 with STALE for
+  # both files (the artifacts pinned cargoLock 2776ef83…, disk Cargo.lock hashes
+  # dd84d826…), then exit 0 after running the script's own regeneration. A shipped
+  # binary's notice list drifting from its lockfiles is a legal exposure, not trivia.
+  # Its own root-level job for the same two reasons as the gates above: the `ui` job's
+  # working-directory is ui/, so a root script cannot run there, and a notice failure
+  # must be attributable without scrolling past fmt/clippy noise.
+  # The cargo fetch step is not build noise and the machine class is not cosmetic: on
+  # a bare checkout the registry is empty, every crate resolves `unknown`, and the
+  # generator fails closed — the libgit2-sys guard (licenses.mjs:598-604) throws before
+  # --check runs. Measured with CARGO_HOME pointed at an empty directory: exit 1,
+  # `libgit2-sys classified as "unknown"`. `cargo fetch --locked` is therefore a hard
+  # input of this job — it fills the licence data plane the script reads. The script
+  # itself stays network-free (node: builtins only; licenses.mjs:18-20).
+  # No --self-test step: licenses.mjs implements only --check (argv parse at
+  # licenses.mjs:713); inventing a flag it lacks would be a fake guard. What makes
+  # this guard able to fail was measured instead: empty registry → throw, and any
+  # lockfile change without a committed regeneration → exit 1.
+  license-gate:
+    name: 'license gate: ui/src/data/third-party-*.json match the lockfiles byte for byte'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@v2
+      - name: Fetch locked dependencies (fills the registry the licence data is read from)
+        run: cargo fetch --locked
+      - name: Regenerate in memory and byte-compare the committed inventories
+        run: node scripts/licenses.mjs --check

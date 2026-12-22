@@ -1,0 +1,62 @@
+[workspace]
+resolver = "2"
+members = ["core", "bench", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+authors = ["ai-git contributors"]
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+gix = { version = "0.66", features = ["status"] }
+gix-status = "0.13"
+git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
+notify = "9.0"
+encoding_rs = "0.8"
+regex = "1"
+# Volatile, non-elidable zeroization for in-memory credentials (DESIGN.md 4.10
+# "凭据不落盘"). Kept dependency-minimal: no derive, no std features beyond alloc.
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
+# Ordering of the app's own release versions (DESIGN.md 4.11 「更新与集成」). Only
+# the app's version is parsed with this: git's own version comparison stays in
+# domain::tools, which reads git's output rather than assuming semver. Pinned
+# major because semver's ordering of pre-releases is the property the update
+# channel relies on, and that rule is documented as stable across 1.x.
+semver = "1"
+# Process working-set counters behind bench's DESIGN.md 3 memory budgets
+# ("空闲内存 RSS < 150MB", "挂起仓库成本 ≤ 10MB"). Minimal surface: the
+# working-set query (ProcessStatus) plus the process handles and the
+# PROCESS_VM_READ access right documented as required by GetProcessMemoryInfo
+# (Threading). `Win32_Storage_FileSystem` is the second consumer's surface: it is
+# the module that carries `GetDiskFreeSpaceExW`, the pre-write free-space read
+# (`adapters/volume.rs`), and nothing else in this workspace calls it.
+# `Win32_System_JobObjects` + `Win32_Security` are the third consumer's surface:
+# the explicitly-terminated job object behind the hook deadline
+# (`adapters/subprocess.rs`) — terminate-on-timeout, deliberately *not*
+# kill-on-close, which is why the surface needs `TerminateJobObject` and the
+# accounting class but no limit-setting call. `Win32_Security` is not a choice but a
+# gate — `CreateJobObjectW` is `#[cfg(feature = "Win32_Security")]` in the crate because
+# its first parameter is `*const SECURITY_ATTRIBUTES`, and the feature pulls in
+# only the `Win32` root module already enabled by the features above.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_Security"] }
+# `statvfs(2)` behind the same free-space read on the unix targets (DESIGN.md
+# 4.11 ships macOS and Linux, so the read cannot be Windows-only). Reachable on
+# every unix family — `src/unix/mod.rs`, not a Linux-only module — and already in
+# the lock tree through git2/notify, so this adds no new third-party entry.
+libc = "0.2"
+tempfile = "3.27"
+proptest = "1.12"
+insta = "1.49"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

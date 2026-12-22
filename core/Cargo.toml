@@ -1,0 +1,36 @@
+[package]
+name = "git-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+specta.workspace = true
+tracing.workspace = true
+gix.workspace = true
+gix-status.workspace = true
+git2.workspace = true
+notify.workspace = true
+encoding_rs.workspace = true
+regex.workspace = true
+zeroize.workspace = true
+semver.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+proptest.workspace = true
+
+# Free-space reads for the write-side disk advisory (DESIGN.md 2.7 预检提示). One
+# call per platform, so each target block pulls exactly the crate that provides it:
+# `GetDiskFreeSpaceExW` on Windows, `statvfs(2)` on macOS/Linux. See
+# `adapters/volume.rs` for why neither call can serve the other's platform.
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

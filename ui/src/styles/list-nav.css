@@ -1,0 +1,50 @@
+/*
+ * The keyboard-highlight contract for every list in the shell (DESIGN.md 2.9.3
+ * 「树/列表方向键 + Enter」). Its own file because the rule is shared by surfaces
+ * that live in different stylesheets — the commit tree (app.css), the reflog and
+ * file-history dialogs, the stash viewer, the comparison picker — and a ring
+ * declared once per surface is a ring that drifts. Values come from
+ * ./theme/tokens.css only (5.9).
+ *
+ * Two rules, and the reason each exists:
+ *
+ * - **The container takes no focus ring.** `useListNav` puts the single tab stop
+ *   on the scrolling container (that is what makes a 300-row list one Tab press)
+ *   and reports the highlighted row through `aria-activedescendant`. The global
+ *   `:focus-visible` outline would then draw a box around the *whole pane* while
+ *   the row ring draws one around a row — two answers to "where is the keyboard",
+ *   and the bigger one is the wrong one. Suppressing the container outline is
+ *   safe only because the row ring below always exists to replace it; a list
+ *   without destinations renders no ring and would then be focus-invisible, which
+ *   is why `useListNav` never reports an active row for an empty listing and the
+ *   container keeps its outline in exactly that case.
+ * - **The ring is inset, not a border.** Rows here are fixed-height
+ *   (`--ag-change-row-h` and friends, 5.2) and the commit tree's virtualizer
+ *   estimates that height before paint; a border would grow the row and desync the
+ *   scroll math. An inset ring paints inside the box, so nothing moves.
+ */
+
+/* Highlighted rows are addressed by their ARIA role rather than by `.is-active`
+   alone: a row can contain a toolbar toggle or an active-tab class of its own
+   (`.ag-toggle-btn.is-active`, `.ag-repo-tab.is-active`), and those must not light
+   up because a *row* happens to be highlighted. Role is also the honest test — a
+   keyboard destination is by definition a row the platform is told about, and the
+   three roles here are the ones that support both `aria-activedescendant` on their
+   container and `aria-selected` on the row. `list`/`listitem` are deliberately
+   absent: neither supports them (ARIA 1.2), so a listing that wants this highlight
+   has to declare itself as a listbox, tree or grid — which is the change that makes
+   the highlight reachable to a screen reader rather than only to the eye. */
+/* Scope is a data attribute rather than a class: these containers already carry a
+   semantic class (`ag-reflog-list`, `ag-stash-diff`), and a host that writes
+   `className` after spreading the hook's props would silently drop a class-based
+   scope and lose the highlight with no visible error. An attribute cannot be
+   clobbered by a className string, and it shows up in devtools as the reason the
+   ring is or is not painted. */
+[data-ag-row-nav] [role='treeitem'].is-active,
+[data-ag-row-nav] [role='option'].is-active,
+[data-ag-row-nav] [role='row'].is-active {
+  box-shadow: inset 0 0 0 var(--ag-focus-width) var(--ag-focus-ring);
+}
+[data-ag-row-nav]:focus-visible {
+  outline: none;
+}

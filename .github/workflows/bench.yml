@@ -1,0 +1,75 @@
+name: bench
+
+# DESIGN.md 3 coverage completion for ci.yml: the ci.yml bench + memory-budgets
+# jobs gate 8 of the table's 13 rows (status, incremental, log, open-warm, diff,
+# switch directly or as labelled proxies; rss and suspend as the memory job).
+# Two more rows have an implementing bench command whose BUDGET_* constant and
+# exit-code gate already exist in bench/src/main.rs but that no workflow had
+# ever invoked — that is exactly the "looks enforced but is not" shape D37 and
+# D32 forbid, so this job runs them here:
+#   * `diff-rss 10000` — DESIGN.md 3 "打开 Diff 后内存 | 10k 行文件双栏 | < 300MB"
+#     (BUDGET_DIFF_RSS_BYTES; engine-side half, the webview half is declared out
+#     of scope by the bench's own `#` scope line).
+#   * `cold-open 100000` — DESIGN.md 3 "冷启动 TTI | 10 万文件、50 万 commit
+#     仓库 | < 300ms" (BUDGET_COLD_OPEN_MS; labelled proxy per D37 — cache-cold
+#     engine open + skeleton paint on the row's own fixture; window paint and
+#     an OS page-cache drop stay outside CI and the bench prints that too).
+# A third step prints `bench coverage`, the always-exit-0 statement of which
+# rows are measured, proxied, or manual-only, so every run's log carries the
+# coverage claim (or gap) even when a gating step below it turns red.
+#
+# Machine class and threshold ownership: exactly as in ci.yml's bench job —
+# GitHub-hosted ubuntu-22.04 shared 2-core runners; the thresholds are priced
+# for that class and local (Windows) milliseconds are NOT comparable readings.
+# D37 ④ registers no measured numbers here; a red step means investigate, not
+# drop the step. The four webview-only rows (操作反馈 / 主题切换 / 布局拖拽 /
+# 语言切换) are annotated "不可机器核对" in DESIGN.md 3 and owned by the manual
+# smoke checklist; the `all` and `coverage` commands print them as explicit
+# `not measurable` statements so they can never be silently missing from a log.
+#
+# Cost note: `cold-open` builds the row's named fixture (500k-commit fast-import
+# history + a 100k-file working set) once per run; this job is therefore the
+# slowest bench step in the repo by design — the row's scenario is its fixture,
+# shrinking the fixture would change what the row prices.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  bench-remaining-rows:
+    name: 'perf gates: DESIGN.md 3 rows not run by ci.yml (diff-rss, cold-open) + coverage statement'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build bench
+        run: cargo build --release -p ai-git-bench
+      # Coverage statement first: when a gate below goes red, the log must
+      # already carry the 13-row measured/proxied/manual classification. The
+      # command is a pure printer — every line is a `#` declaration and the
+      # exit code is always 0 (bench/src/main.rs `bench_coverage`).
+      - name: 'Coverage statement: all 13 DESIGN.md 3 rows classified (never gates)'
+        run: ./target/release/bench coverage
+      # "打开 Diff 后内存 | 10k 行文件双栏 | < 300MB" — measured on the engine
+      # half: a spawned child holds one 10k-line two-sided diff DTO next to its
+      # open session and this step gates its resident bytes (Linux statm per
+      # D37) against BUDGET_DIFF_RSS_BYTES. Exit 1 here can only mean a real
+      # budget miss: on ubuntu the counter always exists (an unmeasurable
+      # platform prints `diff-rss unsupported` and exits 1 by design).
+      - name: 'Diff-after-open memory (engine half, 10k-line file): < 300MB'
+        run: ./target/release/bench diff-rss 10000
+      # "冷启动 TTI | 10 万文件、50 万 commit 仓库 | < 300ms" — labelled proxy
+      # (D37): fresh child process, snapshot cache deleted and deletion verified
+      # before every pass, timing the cache-miss adapter-stack open plus the
+      # skeleton first paint on the row's own fixture. The `#` scope line in
+      # the log names what stays outside (window/webview paint, OS page-cache
+      # drop, child process start); a pass is never proof of literal TTI.
+      - name: 'Cold-open proxy for "冷启动 TTI": cache-miss engine open + skeleton paint < 300ms'
+        run: ./target/release/bench cold-open 100000

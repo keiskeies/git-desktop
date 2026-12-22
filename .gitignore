@@ -1,0 +1,54 @@
+# Rust
+/target
+/target-rust
+**/target
+*.pdb
+
+# Node
+node_modules/
+/ui/node_modules
+/ui/dist
+/ui/dist-dev
+/ui/.vite
+
+# Tauri
+/src-tauri/gen
+/src-tauri/target
+
+# Local scratch (bench fixtures, smoke repos, design exports)
+/.tmp
+/.tmp-*
+/ui/.tmp
+/ui/.tmp-*
+/.smoke
+
+# Local launch harness (hard-coded paths + captured stdio)
+/.launch-app.cmd
+/.launch-out.txt
+/.launch-err.txt
+/.launch-*.txt
+
+# App data redirected into the repo by the local launch harness
+/.wv2
+/.adata
+
+# Driver/telemetry scratch some GPU runtimes drop into the CWD
+/NVIDIA Corporation
+
+# Agent / assistant tool state
+/.claude
+/.superpowers
+/.workbuddy
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.idea/
+*.iml

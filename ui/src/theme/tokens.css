@@ -1,0 +1,1030 @@
+/*
+ * Design tokens (DESIGN.md 5.9) and layout metrics (5.2). This file is the only
+ * source of colours and fixed pixel sizes for custom surfaces; component CSS
+ * consumes these variables exclusively.
+ *
+ * Visual direction: near-black floating cards (panel-bg) over a lighter chrome
+ * layer (chrome-bg) carrying a blue titlebar wash; the Log commit list is a
+ * navy surface inside its own card.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Shell layers */
+  --ag-app-bg: #f4f5f8;
+  --ag-chrome-bg: #e9ebf0;
+  /* 面板接缝（DESIGN.md D187）：浅色留可见沟 —— 别名 chrome，即 6px 内缩本就露
+     出的那层。浅色高对比不重定义，自动继承，沟保留。 */
+  --ag-seam-bg: var(--ag-chrome-bg);
+  /* 头部 wash（DESIGN.md D188）：亮档改 IDEA 实测蓝相，两个停靠点各按「同 L*」求
+     解 —— tb1 L*92.6 = 被替换的 #efe6fc、tb2 L*94.9 = 被替换的 #eff0f6。L* 与相对
+     亮度一一映射，故换色相不改动任何已求解的深色前景；62% 停靠点仍是 chrome。 */
+  --ag-titlebar-bg: linear-gradient(90deg, #d7edfe 0%, #ebf1f6 36%, #e9ebf0 62%);
+  --ag-chrome-text: #55596a;
+  --ag-chrome-text-strong: #1f2329;
+  --ag-chrome-hover: rgba(15, 18, 24, 0.06);
+  --ag-chrome-border: rgba(15, 18, 24, 0.1);
+
+  /* Semantic colours — light theme (5.9, light column) */
+  --ag-panel-bg: #ffffff;
+  --ag-elevated-bg: #e9ebf0;
+  --ag-pill-bg: #eceef3;
+  --ag-border: #d9dce2;
+  /* Hairline inside a card: one step from panel-bg, never a full border. */
+  --ag-divider: #eceef2;
+  --ag-text-primary: #1f2329;
+  --ag-text-secondary: #666b75;
+  /* Accent roles. --ag-accent is the brand *seed* — AntD's `colorPrimary` input
+     and the base the hover/selected color-mix tints below mix — never a paintable
+     colour: AntD re-ramps the seed and paints derived steps instead. The three
+     role variables mirror the ShadePlan fields of theme/antdShades.ts
+     (`accentFill` / `linkBase` / `fillInk`) in all four modes, and
+     src/__tests__/accent-roles.test.ts recomputes the plan from the live theme so
+     a palette edit in one place fails the gate instead of desyncing a CSS chip
+     from an AntD primary button. */
+  --ag-accent: #7048d8;
+  --ag-accent-fill: #7048d8; /* = the seed here: the light algorithm paints palette 6 = seed */
+  --ag-accent-text: #7048d8; /* = the seed here; worst app face 4.83 (titlebar stop), clears AA 4.5 */
+  --ag-accent-ink: #ffffff; /* plan.fillInk; white on #7048d8 measures 5.82 (AA text) */
+  --ag-focus-ring: #7048d8;
+  --ag-diff-add-bg: #e3f5e8;
+  --ag-diff-add-band: #c9e9d3;
+  --ag-diff-del-bg: #fde7e9;
+  /* Symmetric connector band for delete blocks; derived from diff-del-bg. */
+  --ag-diff-del-band: #f3c7cc;
+  --ag-word-highlight: #dcd2fb;
+  /* Syntax palette (DESIGN.md D234): the 14 token classes the highlighter can
+     emit, painted inside word-level change marks as well as on the plain
+     diff faces. Every hex is solved against the worst of panel/add/del and
+     both word-mark washes (standard and HC light) at the AA 4.5 floor, so
+     the palette survives every face it actually lands on; the HC block
+     inherits it unchanged for the same reason. */
+  --ag-syn-keyword: #5628a4;
+  --ag-syn-type: #074e5a;
+  --ag-syn-function: #13448a;
+  --ag-syn-params: #414650;
+  --ag-syn-literal: #723506;
+  --ag-syn-string: #075221;
+  --ag-syn-number: #7f2918;
+  --ag-syn-symbol: #6f3700;
+  --ag-syn-comment: #42464f;
+  --ag-syn-meta: #4a3988;
+  --ag-syn-tag: #881932;
+  --ag-syn-attr: #613f00;
+  --ag-syn-variable: #173a8a;
+  --ag-syn-operator: #424650;
+  --ag-ref-chip: #6f42c1;
+  /* Ref label classes (5.5 `本地/远程/标签`, 2.4.2). The labels are coloured
+     *text* on the log surface — they carry no tint of their own since D171 — so
+     each hue is measured against `--ag-log-bg` and `--ag-panel-bg` directly.
+     AAA is out of reach for a 10px label in this palette (the primary purple is
+     5.85), so the bar these values meet is AA 4.5 on both surfaces:
+     - local branch keeps the documented ref-chip purple (5.85 log / 6.51 panel);
+     - the current branch is the same purple set in bold (`.is-current`): weight
+       says "where you are" without painting a second box;
+     - tag uses the palette's warm hue in its text role (`--ag-status-conflict-text`,
+       4.98 here / 5.54 on the panel): the bare seed is 2.83 on the log surface, and
+       the hand-mix this used to be (`70%` seed toward the text colour) measures 4.50
+       log / 4.20 chrome-elevated, i.e. under AA on one surface and with no margin on
+       the other, which is why the mix was replaced by the role token rather than
+       kept;
+     - remote-tracking uses the teal lane, one step darker for its text role: the
+       lane hue itself is 4.44 on the log surface, under AA, while #146870 is
+       5.82 there and 6.47 on the panel. The lane keeps `--ag-graph-lane-4`
+       (a 1px stroke, judged at 3:1) and the two roles stay separate tokens. */
+  --ag-ref-local: var(--ag-ref-chip);
+  --ag-ref-current: var(--ag-ref-chip);
+  --ag-ref-tag: var(--ag-status-conflict-text);
+  --ag-ref-remote: #146870;
+  /* Neutral for the `+N` overflow counter: a count, not a ref. */
+  --ag-ref-more: var(--ag-text-secondary);
+  --ag-status-added: #1a7f37;
+  /* Status colours carry two jobs, and the split is the one `--ag-accent` already
+     makes for itself (see the note on `.ag-behind` in app.css): the seed is the
+     *fill* role — the clean status dot, the change-block spine and edge, the
+     current-branch inset stripe — while the step below is the *text* role: the
+     `↑N`/`↗N` divergence markers, the change tree's `A` badge, the diff `+`, and
+     the worktree / task / LFS status words. The seed alone cannot do both here:
+     as text it measures 4.22 on the titlebar's blue stop and 4.14 on the
+     HEAD-row selection wash, both under the mode's AA 4.5, while darkening the
+     seed would drag AntD's `colorSuccess` (antdTheme.ts feeds the plan from this
+     hex) along with every non-text job that already passes. So the text step is
+     the seed scaled toward black in sRGB — the hue angle is preserved exactly,
+     the same move `--ag-ref-remote` makes two tokens above — until the worst text
+     face clears AA with margin: 5.04 on the wash, 5.13 on the gradient stop. The
+     move also *raises* the add/delete pair's worst dichromatic separation from
+     1.20 to 1.32, because the green loses luminance where the red keeps it.
+     Solved by `.tmp/added-text-solve.mjs` against `src/lib/contrast.ts`. */
+  --ag-status-added-text: #177031; /* [4.14 -> 5.04] = 种子 ×0.86 同色相; 最差文本面 = HEAD 行选中 wash，标题栏 tb1 5.13，均 >= AA 4.5 */
+
+  --ag-status-modified: #7048d8; /* 标准档值在 D230 后不动；详情文件名着色使面集并入 wash，最差 4.75（选中 wash），由 STD_AA 钉住。HC 解在 HC 块 */
+  --ag-status-deleted: #cf222e;
+  /* Conflict carries the same two roles as `added` above, and the split is the
+     same one: the seed is the *field* role — the banner tint (`color-mix` at
+     10/12/16/18% over the panel), the banner's border, the dirty status dot, the
+     LFS stripe — while the step below is the *ink* role: the conflict words, the
+     warning glyphs inside those banners, the favourite star, the LFS / submodule
+     / worktree status labels, and `--ag-ref-tag` + `--ag-status-watch`, which are
+     both amber-as-ink by job. As ink the seed measures 2.56 on the selection wash
+     and 2.64 even on the plain chrome, so no amber sentence in the app was ever
+     AA legible; two earlier places solved this by hand-mixing 70% of the seed
+     toward the text colour and both of their comments claim "5.13/5.01 — AA",
+     which measures 4.08 here, so that recipe is retired rather than copied.
+     The step is the seed scaled toward black in sRGB — the hue angle preserved
+     exactly, as `--ag-status-added-text` does — until the worst ink face clears
+     AA on the wash. The reference client never answers this question: its light
+     theme pairs an amber FIELD (#FDBD3D / #F5F0E6) with near-black ink (#383A42),
+     so there is no authored "amber text on white" to copy, only its ramp, whose
+     first step that clears AA here (yellow-70 #875817, 4.98) sits browner and
+     deeper than this value. The step costs dichromatic separation from both
+     neighbours (1.67 → 1.04 protan against the added text role) and every amber
+     mark it paints also states its meaning in words, an icon shape, or weight
+     (2.12 ③, D52), so hue is never the only channel; measured by
+     `.tmp/conflict-pick.mjs` against `src/lib/contrast.ts`. */
+  --ag-status-conflict: #a56906; /* 文本职责已移交下行，此处 = 字段职责（tint/边框/圆点）；D191 由 #bf8700 压到参考实现自绘黄阶 yellow-80：标记集最差 3.61 = 同色标记压在 18% tint 上，脏点于 chrome 3.81，实色边框于 panel 4.54 —— 三项均 >= SC 1.4.11 的 3.0，浅档字段职责自此无未达项（旧值 2.60/2.64/1.82 三项全缺，登记史见 STD_FIELD_REGISTER 与 D190 ⑦）；tint 作为「区域底色」仍属 1.4.11 自身豁免（每条画它的规则都是自带文字的横幅），边框同时并进 mark 类 —— 55% 混色发线往它要区分出来的 panel 上拉，任何色相都救不回来，故改实色 */
+  --ag-status-conflict-text: #905b05; /* [3.61 -> 4.53] = 种子 ×0.87 同色相（D191 随种子一并重解，旧解 #8a6100 是旧种子的 ×0.72）; 最差文本面 = 18% tint 4.53，行选中 wash 4.65，渐变 tb1 4.73，均 >= AA 4.5 */
+  /* Degraded change detection (4.4 降级提示): an attention mark, never an error --
+   * the change list is still correct, only slower. Aliases the caution tone the
+   * conflict badge established so the chrome keeps one color per severity class;
+   * a separate name keeps the two semantics free to diverge. The TEXT role, not
+   * the field seed: `.ag-status-watch` (app.css) is a transparent-background
+   * button inside `.ag-statusbar`, and `.ag-tab-suspended` (suspend.css) hangs the
+   * same colour inside `.ag-header`, i.e. on the titlebar gradient — as ink the
+   * seed measures 2.64 on the statusbar and 2.61 on the header's first stop, while
+   * the step below reads 4.64 / 4.60. */
+  --ag-status-watch: var(--ag-status-conflict-text);
+  /* Ignored paths (5.3): recessed through italics and the missing status badge,
+   * never through contrast -- 4.97:1 on --ag-panel-bg keeps the listing AA legible. */
+  --ag-text-ignored: #646a75;
+  --ag-graph-lane-0: #7048d8;
+  --ag-graph-lane-1: #2f6feb;
+  --ag-graph-lane-2: #2da44e;
+  --ag-graph-lane-3: #bf8700;
+  --ag-graph-lane-4: #1b7c83;
+  --ag-graph-lane-5: #bf3989;
+
+  /* Log surface (commit list) */
+  --ag-log-bg: #eff3fb;
+  --ag-log-border: #dde5f4;
+
+  /* Active tab pill (blue, as in the reference editor tab) */
+  --ag-tab-active-bg: #dde8fc;
+  --ag-tab-active-border: #b8cdf4;
+  --ag-tab-active-text: #1f2329;
+
+  /* Interaction surfaces derived from the palette */
+  --ag-hover-bg: color-mix(in srgb, var(--ag-elevated-bg) 72%, transparent);
+  --ag-selected-bg: color-mix(in srgb, var(--ag-accent) 14%, transparent);
+  /* Scope fill: the row whose history the list is answering (2.4.1). Exactly half
+     the selected wash — same accent family, weaker by construction, because the
+     two facts are different: `is-head` is 「you are on this branch」 and this is
+     「you are reading this branch」. Equal washes would let each impersonate the
+     other on a tree where both can be true at once. */
+  --ag-scope-bg: color-mix(in srgb, var(--ag-accent) 7%, transparent);
+  --ag-selected-text: var(--ag-text-primary);
+  --ag-shadow-menu: 0 12px 32px rgba(15, 18, 24, 0.16);
+  --ag-shadow-card: 0 1px 2px rgba(15, 18, 24, 0.05), 0 10px 28px rgba(15, 18, 24, 0.06);
+  --ag-overlay-bg: rgba(15, 18, 24, 0.36);
+  /* Depth, three jobs three names (5.9). `--ag-overlay-bg` above is the flat dim
+     a modal already wears; `--ag-scrim-blur` is the frost that makes a dimmed
+     window read as *inactive* rather than merely darker, which a flat dim does
+     not say; `--ag-shadow-float` is the lift for a surface that rises above the
+     whole app for a moment — the tour card, the palette — and therefore sits one
+     step above `--ag-shadow-menu`, which owns the menus that live there
+     permanently. Elevation reads as a distance, so the three must differ, not
+     alternate. */
+  --ag-scrim-blur: 10px;
+  --ag-shadow-float: 0 2px 4px rgba(15, 18, 24, 0.08), 0 18px 48px rgba(15, 18, 24, 0.24);
+  --ag-tour-scrim: rgba(15, 18, 24, 0.52);
+  /* Ring the spotlight draws outside the anchor; tour.css paints it and
+     lib/tourSteps.ts reads it, so the card's gap cannot drift from it. */
+  --ag-tour-ring: 4px;
+  /* The card's width, not a rhythm value: a tour card holds two sentences and a
+     pair of buttons, and one that followed 字体 up would re-wrap copy written to
+     fit. 320px is the width that copy was measured at. */
+  --ag-tour-card-w: 320px;
+  --ag-scrollbar-thumb: #c6cad2;
+  --ag-scrollbar-thumb-hover: #adb2bd;
+
+  /* Layout metrics (5.2) */
+  --ag-header-h: 44px;
+  --ag-commit-panel-w: 360px;
+  --ag-commit-panel-min: 280px;
+  --ag-commit-panel-max: 560px;
+  /* 变更树行高（DESIGN.md 5.2「变更树行」）。D240 从 28 收紧到 24：行内 16px 图标与
+   * 13px 文字（18.2px 行盒）在 24px 里仍完整居中；`--ag-change-row-h` 同时是 ChangeTree
+   * 虚拟滚动器的测量常量（CHANGE_ROW_HEIGHT），两处必须同数。 */
+  --ag-change-row-h: 24px;
+  /* 详情区「变更文件」树的行高（D230，DESIGN.md 5.2「详情变更行」）。与 --ag-change-row-h
+   （24px，D240 前是 28px）解耦是安全的，也仅是必要的：提交树的 28px 被虚拟滚动按行高换算窗口
+   （ChangeTree.tsx 的 CHANGE_ROW_HEIGHT），而详情列表不虚拟——CommitDetailsPane
+   直接 map 出全部行，键盘翻页的行高由 useListNav 实测 offsetHeight——所以它可以
+   单独收紧。IDEA 详情栏一行的观感约在 22px：14px 行内字形 + 每侧 4px 呼吸，
+   16px 高的状态徽章仍完整居中；密度档不动行高（D59），此值同样不进 compact 块。 */
+  --ag-detail-row-h: 22px;
+  /*
+   * Change-tree indent. `ChangeTree.tsx` positions every row with
+   * `paddingLeft: base + depth * step`, and the loading skeleton
+   * (styles/loading.css `.ag-skeleton-row`) must reproduce the depth-0 case
+   * exactly or the skeleton→data swap shifts every slot column sideways. That
+   * pair used to live as bare `6`/`14` in TSX and `6px`/`14px` in CSS, held in
+   * step by a comment in loading.css alone -- the one coupling in this file that
+   * a rename or a tweak could break silently, since nothing imports either
+   * number and nothing measures it (no getBoundingClientRect/scrollLeft consumer
+   * in ChangeTree.tsx), so a CSS custom property is enough: the TSX writes
+   * `calc(var(…) + depth * var(…))` and both files now read the same source.
+   *
+   * Plain px, NOT derived from `--ag-space-*`: density changes gutter room, and
+   * an indent that shrank under compact density would re-wrap long paths while
+   * the virtualizer still measures `--ag-change-row-h` rows. The step used to
+   * coincide with `.ag-row-caret`'s 14px column; since round 165 the change
+   * trees have no caret column, so this is pure tree geometry now — the 14px
+   * value itself is unchanged, the coincidence simply has nothing to agree with.
+   */
+  --ag-tree-indent-base: 6px;
+  --ag-tree-indent-step: 14px;
+  /*
+   * Indent of a bulleted list inside a dialog body. Four risk-confirm lists
+   * (revert-hunk, revert-file, file-history take-restore, restore-from-file)
+   * each repeated the same inline recipe, `margin: 4px 0; padding-left: 20px`;
+   * they are one job, so they get one rule (`.ag-dialog-risk-list`) and this one
+   * value instead of four copies. 20px is the value all four call sites already
+   * used, carried over unchanged — it is a token rather than a literal in that
+   * one rule because dialogs.css forbids literal taste numbers (its header says
+   * so), not because the value needs to vary.
+   */
+  --ag-dialog-list-indent: 20px;
+  /*
+   * Space under one line of dialog body text — a heading, an explanatory note, a
+   * range hint — before the next one. Six call sites (four in `MainlineField`, the
+   * revert-scope heading and its closing note) repeat the same `marginBottom: 6` /
+   * `marginTop: 6` on the same job, which is the test this file uses everywhere
+   * else for naming a value: repeated *and* one job.
+   *
+   * It is a step of its own and deliberately not `--ag-space-1` or `--ag-space-2`.
+   * Folding up or down would move four dialog bodies by 2px, and nothing licenses
+   * that: the reference IDE separates its commit-details paragraphs by 21px and
+   * 35px — those are breaks between content blocks, not the rhythm between two
+   * adjacent note lines, so the screenshot says nothing about this one. 6 is what
+   * the dialogs already render and it sits between the two scale steps on purpose
+   * (a 4px gap makes two notes read as one wrapped sentence; 8px separates them as
+   * strongly as it separates whole sections). Naming it makes that trade-off a
+   * stated decision instead of a magic number, and it is why the remaining bare
+   * `6px` sites are only the three in stylesheets that share no job at all (see
+   * the spacing scale note below for those).
+   */
+  --ag-dialog-line-gap: 6px;
+  --ag-message-h: 120px;
+  --ag-message-min: 72px;
+  --ag-message-max: 300px;
+  --ag-action-btn-h: 32px;
+  --ag-diff-tabs-h: 40px;
+  --ag-diff-toolbar-h: 40px;
+  --ag-gutter-w: 48px; /* 2 x 24px line-number gutters */
+  /* IDEA puts the adopt arrow in the LEFT line-number gutter, ahead of the
+     number, and the include checkbox in the RIGHT one, behind its number. The
+     band between them is now only the block bracket, so its two controls are
+     sized here once and the gutter widths are derived from the same tokens —
+     a density edit cannot leave the control clipped in one gutter only. */
+  --ag-diff-num-w: 24px;
+  --ag-diff-left-gutter-w: calc(var(--ag-diff-num-w) + var(--ag-band-adopt-size));
+  --ag-diff-right-gutter-w: calc(var(--ag-diff-num-w) + var(--ag-band-check-size) + var(--ag-space-1));
+  --ag-band-w: 34px;
+  --ag-band-check-size: 12px;
+  --ag-band-adopt-size: 16px;
+  --ag-gitlog-h: 340px;
+  --ag-gitlog-min: 220px;
+  --ag-gitlog-max: 600px;
+  --ag-branch-col-w: 260px;
+  --ag-branch-col-min: 200px;
+  --ag-branch-col-max: 420px;
+  --ag-details-col-w: 340px;
+  --ag-details-col-min: 280px;
+  --ag-details-col-max: 520px;
+  /* 提交行高（DESIGN.md 5.2「提交行」）。D240 从 30 收紧到 26：13px 文字（18.2px 行盒）、
+   * 16px 泳道节点与 ref 字形都还在 26px 里居中。lib/graph.ts 的 COMMIT_ROW_HEIGHT 是本值
+   * 在 TS 侧的唯一镜像（虚拟滚动与泳道几何用它），两处同数由 graph.test 钉住。 */
+  --ag-commit-row-h: 26px;
+  /* 泳道列兜底宽 (DESIGN.md 5.2, lib/graph.ts). Since D232 the drawn width hugs the
+     lanes the history opens — 5px inset + 16px per further lane + dot radius + 5px
+     mirror, i.e. 14px at one lane, 94 at the six-lane palette, 190 at `MAX_LANES` — and
+     this token only paints the renderer-before-measurement fallback (and lib/graph.ts
+     LANE_GUTTER_W, the same number). D228 doubled the pitch off the reference screenshot
+     (lane pitch 21.3 CSS px); D232 then took back the dead room a flat 90px left
+     between the trunk dot at x=9 and the message it used to push out to x=90. */
+  --ag-lane-gutter-w: 90px;
+  /* Fixed log columns (5.5 author + time). 120px is the narrowest width that
+     fits the timestamp the formatter actually produces (`yyyy-mm-dd hh:mm`,
+     16 glyphs of `--ag-font-size-code`-adjacent 12px mono) without an ellipsis —
+     measured again at 117px of glyphs in the reference, so the date column does not
+     shrink. The author column no longer rides along: D228 split it out at 88px because
+     the reference spaces name-start to date-start by 95px, not 128, and the room the
+     shared width was stealing came off the message. */
+  --ag-log-col-w: 120px;
+  /* Nominal author column width (5.5). Declared `minmax(0, …)` in lib/logColumns.ts, so
+     this is what it gets in a roomy pane and the first thing spent when a wide history
+     opens lanes — see the absorb ladder in lib/graph.ts. */
+  --ag-log-author-w: 88px;
+  /* A single ref label never takes more room than a fixed column, so the refs
+     block at the head of the subject can't outvote the subject itself. */
+  --ag-ref-chip-max-w: var(--ag-log-col-w);
+  /* The message track's floor (5.5, `.ag-commit-row`). Basis: one fixed column
+     (`--ag-log-col-w`) — a subject narrower than the date printed beside it
+     cannot be read, and anything larger made the four tracks overflow the pane,
+     which clipped the date at the window edge instead of letting the author column
+     give way. Re-derived for D228's geometry against DESIGN.md 5.2's 1100px minimum
+     window (478px of row), and re-checked for D232's hugging gutter, whose palette-full
+     case is 4px wider than the old flat default: gutter 94 + this floor 120 + author 88
+     + date 120 + 3 `--ag-space-1` gaps (12) + the row's 4+12px padding = 450, 28px
+     spare — and a narrower history buys the room back lane by lane. Derived,
+     not a free-standing number. D226's merge-depth message indent is padding spent
+     inside this track — the budget is unchanged; the deepest row simply ellipsizes
+     earlier, and at a half-pitch 8px step even the worst 11-step staircase (88px)
+     stays inside this floor. */
+  --ag-log-msg-min-w: var(--ag-log-col-w);
+  /* DESIGN.md 5.2 「状态栏 | 24 | 固定」. The palette footer and task-center
+     pill derive from this; a 2px gap inside the pill comes from --ag-space-1/2. */
+  --ag-statusbar-h: 24px;
+  --ag-menu-w-min: 300px;
+  --ag-menu-w-max: 360px;
+  --ag-menu-row-h: 30px;
+  --ag-menu-max-h: min(70vh, 560px);
+  --ag-menu-radius: 10px;
+  --ag-panel-header-h: 44px;
+  --ag-toolbar-h: 40px;
+  --ag-amend-bar-h: 32px;
+  --ag-commit-actions-h: 48px;
+  --ag-splitter-size: 6px;
+  --ag-scrollbar-w: 10px;
+  /* Three-pane dialog width (2.9.2 三栏合并工具 and :513 三向暂存). Two surfaces
+     need it and for the same reason, so they share one token rather than each
+     inventing a near-identical number: ours / base / theirs side by side, or
+     staged / editable / local side by side. Sized from the shell rather than
+     from taste — it never exceeds the default window width (5.2 「窗口 |
+     1440×900」) because beyond that the eye loses the left ↔ right comparison the
+     dialog exists to support, and it never exceeds the viewport minus the dialog
+     body's own gutter so the 1100px minimum window (5.2 「最小 1100×700」) still
+     shows all three panes without horizontal chrome. */
+  --ag-threepane-modal-max: min(1440px, calc(100vw - var(--ag-space-4) * 2));
+  /*
+   * Radius scale — the px steps below, and a surface picks one by *role*, not by
+   * taste. Same rule as the spacing scale: the step is 2px so a step down is
+   * visible without becoming a different shape, and `xs` is the smallest value
+   * that still reads as a corner at 13px (1px is a bevel, not a radius).
+   *  - `--ag-radius`      8  default control / menu / panel corner
+   *  - `--ag-card-radius` 10 floating card, dialog, popover (one step above so a
+   *                        card reads as above the surface it floats on)
+   *  - `--ag-radius-sm`   6  row-level affordances inside a card (menu item,
+   *                        toolbar button, tab) — half of `--ag-radius`
+   *  - `--ag-radius-xs`   3  inline marks the size of a glyph (ref chip, status
+   *                        badge, kbd, word highlight)
+   *  - `--ag-radius-hairline` 2  marked text and sub-4px details; see below
+   *  - `--ag-radius-circle`    circles: dots, monogram, spinner. Not a px value,
+   *                        so it cannot be mistaken for a step in the scale.
+   * `--ag-menu-radius` stays a separate name because the menu is the one surface
+   * whose radius is published (DESIGN.md 5.2 「弹出菜单 | 8px 圆角 + 阴影」) — it is
+   * deliberately *not* `--ag-card-radius`: a 10px popup next to a 10px card makes
+   * the popup look like another card rather than a transient layer.
+   */
+  --ag-radius: 8px;
+  --ag-card-radius: 10px;
+  --ag-radius-sm: 6px;
+  --ag-radius-xs: 3px;
+  /*
+   * `--ag-radius-hairline` 2 — an inline text run and a sub-4px detail (the
+   * word-highlight mark, a skeleton bar, the splitter grip). It is a step and
+   * not a mistake because the surfaces that need it say why in their own
+   * comments: a corner on marked *text* has to read as ink, and on an 8px-tall
+   * skeleton bar the chip step (3px) rounds away most of the height so the bar
+   * stops reading as a bar. Five px steps (10 / 8 / 6 / 3 / 2) is the whole set;
+   * a surface picks one by role, plus `--ag-radius-circle` below for the shapes
+   * that are not boxes.
+   */
+  --ag-radius-hairline: 2px;
+  /*
+   * `--ag-radius-circle` is for a square that is a dot (status dot, dirty dot,
+   * folder corner mark). It is not interchangeable with a small px radius: a
+   * half-radius on a box that gains a width stops being a circle, and half the
+   * dots here gained a width without gaining a radius and turned into lozenges.
+   *
+   * There is deliberately no pill step (`border-radius: 999px`). Nothing in the
+   * app is a pill today -- the counters and chips that would be one take
+   * `--ag-radius-sm`/`--ag-radius-xs` instead -- and a token no rule reads is the
+   * defect this file already has too many of, so it gets added with the first
+   * pill, not before it. Same rule that kept a second icon size from being
+   * invented (see the icon note below).
+   */
+  --ag-radius-circle: 50%;
+  --ag-focus-width: 2px;
+  /*
+   * One code line, everywhere code is read or edited: diff rows, hunk headers,
+   * the inline editor, the 3-way cells. D233 tightened it 20 → 18, a 1.38 leading
+   * at the 13px mono — the tightest box that still keeps ascenders and descenders
+   * from touching for the shipped faces. Everything derived follows from this one
+   * number: the 3-way row cap, the inline editor's row budget, and the adopt-arrow
+   * fit (hunk-check-layout asserts `--ag-band-adopt-size` still fits a row). No TS
+   * virtualizer measures it — the diff is not row-virtualised — so unlike the
+   * 24/26/22 rows of 5.2 this is a CSS-only metric and free to move.
+   */
+  --ag-diff-row-h: 18px;
+  --ag-subtabs-h: 32px;
+  /*
+   * Branch-pane row height. 5.2 publishes no number for this list — it fixes the
+   * column *width* (分支列 260) and leaves the row to the app — so the value is
+   * ours. D240 tightened it 28 → 24 on the user's 「这些line-height也要收紧」: the row
+   * now sits on `--ag-icon-btn-size` (24), the floor this app sets for clickable
+   * blocks — the previous comment argued against landing exactly on the floor, but
+   * the user's density demand outranks the echo of the 28px control baseline, which
+   * D240 drops (`antdTheme.ts` CONTROL_HEIGHT now describes controls only). The
+   * branch icon and 13px label still centre cleanly in 24.
+   * Nothing virtualizes this list (`BranchPane.tsx` renders every row), so no
+   * scroll-height estimate depends on the number, unlike 变更树/提交行.
+   */
+  --ag-branch-row-h: 24px;
+  --ag-icon-btn-size: 24px;
+  --ag-icon-size: 16px;
+  --ag-check-size: 14px;
+  /*
+   * Chip height. Four surfaces (`.ag-ref-chip`, `.ag-worktree-tag`,
+   * `.ag-submodule-flag`, `.ag-lfs-tag`) are the same recipe — a hairline
+   * radius + `padding: 0 --ag-space-1` + `--ag-font-size-xs` + a 16px
+   * line-height that *is* the box height, because a chip is an inline element
+   * with no `height` of its own. It needed naming for a reason beyond
+   * repetition: three of them wrote `line-height: 16px` and the fourth wrote
+   * `line-height: --ag-icon-size`, which happens to be 16 today and so made a
+   * chip's height follow the *glyph* token — setting an icon size would have
+   * resized those chips. One name, no accidental coupling.
+   * The four keep their own radius choices on purpose: three take
+   * `--ag-radius-xs`, while `.ag-lfs-tag` derives its own from the spacing scale
+   * so it tightens under the compact density. Unifying those is a density
+   * decision, not this token's business.
+   */
+  --ag-chip-h: 16px;
+  /*
+   * Counter-badge box, and the glyph inside it. Two surfaces (`.ag-icon-badge`,
+   * `.ag-more-filters-badge`) are the same recipe: a 12px pill absolutely
+   * positioned on the corner of a 24px icon button, with `line-height` equal to
+   * the height because the pill centres its digits that way.
+   *
+   * The glyph size is named separately from the text ramp on purpose, and it is
+   * NOT `--ag-font-size-xxs`. A badge is a fixed box: `min-width`/`height`/
+   * `line-height` are all 12px and none of them follow `--ag-font-size`, so a
+   * glyph that did would outgrow its own pill — at 字体=20 the xxs step is 17px
+   * inside a 12px box, which clips the digit. IDEA behaves the same way: a
+   * notification counter keeps its size while the text ramps. The box and its
+   * digit are therefore one unit that the font-size setting does not touch.
+   */
+  --ag-badge-h: 12px;
+  --ag-badge-font-size: 9px;
+  /*
+   * There is exactly one icon size in this app, and the audit that proved it is
+   * why this block is a comment rather than a scale. Sweeping every rule whose
+   * selector carries `icon`/`badge`/`dot`/`avatar` found the glyph itself at 16
+   * everywhere it mattered (`.ag-row-icon`, `.ag-conflict-icon`,
+   * `.ag-diff-conflict-icon`), and the other numbers were never glyph sizes at
+   * all: 10px on `.ag-caret` (a font icon, sized in em) puts the branch-button
+   * caret on the text ramp, where it scales with it, 12px on
+   * `.ag-icon-badge` is a counter's box height, and 22px on `.ag-tab-avatar` is
+   * the monogram square. Inventing `--ag-icon-size-sm/-lg` for those would have
+   * produced three tokens whose names claim a relationship to the glyph that no
+   * surface has — the same shape as the 21 layout tokens in this file that CSS
+   * never reads. A second step gets added when a second glyph appears, not
+   * before.
+   *
+   * The one deliberate exception is `.ag-empty-icon` (28px), which keeps its
+   * literal and its reason there: an empty-state hero glyph is an illustration,
+   * and illustration sizes live outside the scale on purpose.
+   *
+   * Icons do *not* follow `--ag-font-size` as a rule. IDEA's chrome keeps the
+   * glyph fixed while the text ramps; a surface that wants to scale its glyph
+   * says so with `1em` (see `.ag-worktree-tag-icon`), which keeps it tied to the
+   * text it sits inside rather than to a global size.
+   */
+
+  /*
+   * Spacing scale for custom surfaces. Four steps on a 4px rhythm, plus the two
+   * sub-steps the audit left outside it: `gap: 2px` appeared 22 times, always
+   * between a glyph and the label it belongs to — a 4px gap there reads as a
+   * gap *between* items, so it was never a mistake for `--ag-space-1`, it was a
+   * real step the scale did not have. `1px` survives only as the hairline gap
+   * that keeps two touching chip edges from reading as one shape.
+   *
+   * Both sub-steps derive from `--ag-space-1` rather than repeating 2px/1px, so
+   * the rhythm has one root: raise the root and the scale moves together. Each
+   * carries a floor, and the floors are what make the derivation safe. Density
+   * halves `--ag-space-1` (4px -> 2px), so an unfloored `--ag-space-1-2` would
+   * have become 1px and every one of those 22 sites would have tightened by half —
+   * and 1px between a glyph and its label is where a digit starts touching a chip
+   * edge. Compact is what every first run sees — `core/src/settings.rs` ships
+   * `Density::Compact` and `settingsStore.applyAppearance` pushes the engine value
+   * over `store/appStore.ts`, whose `loadDensity` default only covers the frame
+   * before the engine answers (it says `compact` to agree, so there is no repaint
+   * flash; the four sites that state that default are listed in its comment). So
+   * the floors are not about a corner case someone might choose: they are what the
+   * shipped density computes with. And the floor is right regardless — a glyph to
+   * its label is already below the threshold where the pair reads as two things, so
+   * halving that gap buys no density anybody asked for. Floored at 2px/1px, the
+   * sub-steps are the values the literals had, in both densities, and still follow
+   * the root upward.
+   *
+   * 6px is deliberately NOT on the scale, and the `6px` that survives does so in
+   * three kinds, only one of which is a gap:
+   *  - a *size*: the dirty/draft dots (`.ag-status-dot`, `.ag-tab-draft`,
+   *    `.ag-diff-tab-dirty`) are 6px wide and tall, and the empty-diff hatch
+   *    stripes at 6px. Those are dimensions like `--ag-icon-size`, not rhythm —
+   *    on the spacing scale a dot would resize whenever a gap did.
+   *  - two *documented* gaps: `.ag-workspace`'s inset and `.ag-console-output
+   *    pre`, each carrying its own note that points back here.
+   *  - one *undocumented* gap: `.ag-3p-cat`'s `padding: 6px --ag-space-2 1px`,
+   *    which predates this pass and says nothing about its number. It is listed
+   *    here rather than defended because the only thing knowable about it from
+   *    the rule is its shape — roomy above, 1px below so the label hugs the rows
+   *    it titles — and an inference is not a rationale.
+   *
+   * What used to be the largest group is gone: six dialog-body sites repeated
+   * `marginBottom: 6` on the same job — space between two adjacent lines of a
+   * dialog's explanatory text — and repeating a value *on one job* is this file's
+   * test for naming it, so they take `--ag-dialog-line-gap` above. The remaining
+   * gap sites fail that test in the other direction: one occurrence each, three
+   * different jobs. Naming those would be the defect this file already has too
+   * many of — a token with one reader, which reads as a scale step but is really
+   * one rule's opinion.
+   */
+  --ag-space-1: 4px;
+  --ag-space-1-2: max(2px, calc(var(--ag-space-1) / 2));
+  --ag-space-1-4: max(1px, calc(var(--ag-space-1) / 4));
+  --ag-space-2: 8px;
+  --ag-space-3: 12px;
+  --ag-space-4: 16px;
+
+  /* Typography (5.2) */
+  --ag-font-ui: system-ui, 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+  --ag-font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, 'Microsoft YaHei UI', monospace;
+  --ag-font-size: 13px;
+  /*
+   * Code and line-number text are *relationships* to the seed, not sizes
+   * (5.2 「字体 | UI 13 / 代码 13 / 行号 12」): code is the seed itself, the
+   * gutter one step below it because a line number is secondary information.
+   * Writing them as `13px`/`12px` here made tokens.css a second authority over
+   * numbers that only ever move with the seed, and the twin already existed in
+   * `lib/fontSize.ts` — which is the pattern D59 records as a defect (死文案 +
+   * 硬编码孪生), because the two drift the moment one is edited. They are
+   * derived now, so the seed is the only number the interface holds about text
+   * size and `lib/fontSize.ts` writes just that one.
+   * The gutter's `max(10px, …)` is a guard, not a behaviour: over the legal
+   * seed range (11–20, `FONT_SIZE_MIN/MAX`) `seed - 1` is 10–19 and never
+   * reaches the floor, so this computes exactly what the TS derivation it
+   * replaces computed.
+   */
+  --ag-font-size-code: var(--ag-font-size);
+  --ag-font-size-gutter: max(10px, calc(var(--ag-font-size) - 1px));
+  /*
+   * The ramp. `--ag-font-size` is the *seed*: 设置/外观/字体 writes it
+   * (`lib/fontSize.ts`, 11–20px) and every other text role is derived from it
+   * by a fixed step. That derivation is the whole point — before it existed the
+   * app had 12px and 11px written literally in 153 rules while only ~30 rules
+   * read the seed, so the font-size setting resized about a fifth of the
+   * interface: inside one 24px change row, `.ag-change-row` grew and its
+   * `.ag-row-path` child did not.
+   *
+   * Steps are in px, not multipliers, because the app's constraint is vertical
+   * rhythm, not ratio: a row is `--ag-change-row-h` (24) tall no matter the
+   * font size (5.2 marks it 固定 and `ChangeTree`'s virtualizer measures it), so
+   * a step has to stay small in absolute terms for text to keep fitting the
+   * row. `code`/`gutter` keep the relationship 5.2 states — code = seed,
+   * gutter = seed - 1 — and `lib/fontSize.ts` re-derives all three from the
+   * same number for exactly that reason.
+   *  - `sm`  seed-1  12  secondary text: paths, status bar, meta, badges, hints
+   *  - `xs`  seed-2  11  the smallest size that still carries a *word*: kbd
+   *                      chips, menu shortcuts, filter warnings
+   *  - `xxs` seed-3  10  glyph-sized marks only: the repo monogram, carets, the
+   *                      `+N` / unread counter. Below this CJK stops being
+   *                      legible, so nothing that says a word may use it.
+   *
+   * Each step is floored (11 / 10 / 9) so the ramp saturates before the seed
+   * reaches `FONT_SIZE_MIN` (11, itself justified as the point where paths and
+   * line numbers stop being readable on a laptop): at the 13px default every
+   * floor is above the computed value's reach, so each step resolves to exactly
+   * the px the rule used to hardcode — adopting the ramp moves no pixels. Only
+   * the top of the range scales freely, which is the asymmetry the floors exist
+   * to create: growing is always safe, shrinking is bounded by legibility.
+   */
+  --ag-font-size-sm: max(11px, calc(var(--ag-font-size) - 1px));
+  --ag-font-size-xs: max(10px, calc(var(--ag-font-size) - 2px));
+  --ag-font-size-xxs: max(9px, calc(var(--ag-font-size) - 3px));
+  /*
+   * Above the seed there are no floors, and that asymmetry is deliberate: a
+   * bigger title can never be unreadable, so the top of the range scales freely
+   * while the bottom is bounded by legibility. The steps match relationships
+   * that already existed rather than inventing two: `lg` is the +1 that D32
+   * already gives AntD's Modal title (`fontSize + 1`), so a custom dialog title
+   * and an AntD one finally agree; `xl` is +2, the panel/branch-button title
+   * that wants to outrank its own body text without becoming a heading.
+   * Nothing here is a heading scale — the welcome card's 22px `h1` stays its
+   * own display size, because it belongs to a marketing surface with no row
+   * rhythm to keep, not to the ramp the panels read.
+   */
+  --ag-font-size-lg: calc(var(--ag-font-size) + 1px);
+  --ag-font-size-xl: calc(var(--ag-font-size) + 2px);
+  /*
+   * Weights. Three, because that is how many the interface distinguishes: the
+   * UI font has no 500 that survives ClearType at 13px, and the audit this
+   * closes had 600 written 32 times and 700 three times as bare numbers.
+   * `strong` is what a *selected or primary* label looks like, `heavy` is for
+   * the monogram square only — where the glyph is an identity mark, not text.
+   */
+  --ag-weight-regular: 400;
+  --ag-weight-strong: 600;
+  --ag-weight-heavy: 700;
+  /*
+   * Line heights. `ui` is the document default. D233 tightened it 1.5 → 1.4: at
+   * the ramp's 12–13px that is a 16.8–18.2px line box — above the ~1.25 where CJK
+   * starts to crowd, and in the band the tools this app is measured against use
+   * for UI prose. It moves no fixed row: the row heights of 5.2 are box heights,
+   * not leading (D59), and every consumer here is multi-line prose — error
+   * reasons, empty-state hints, dialog and failure copy, tour text. `antdTheme.ts`
+   * pins AntD's text line-heights to the same number so tooltip bodies and modal
+   * copy share the rhythm. `tight` is for a box whose height is set by the token
+   * and not by the text — badges, chips, counters — where a fractional leading
+   * would add half a pixel of drift per element. Code surfaces do not use either:
+   * they set `line-height: --ag-diff-row-h` so a diff row is exactly one row
+   * token tall.
+   */
+  --ag-leading-ui: 1.4;
+  --ag-leading-tight: 1;
+
+  /*
+   * Stacking. Two families, and the gap between them is the point: the diff
+   * surface stacks *inside* its own pane (1–5, resolved against
+   * `.ag-diff-content`, which is `position: relative` with `z-index: auto`),
+   * while popups live in the shell's layer above every pane. A popup that
+   * borrowed a content-layer number would lose to a sticky header, and a
+   * content-layer element that borrowed 1200 would paint over a menu.
+   * `hunk-check-layout.test.ts` recomputes the content layer's ordering from
+   * these names, so the diff-hover.css prose comment is no longer the only
+   * thing keeping the hover chip above the blame gutter.
+   */
+  --ag-z-row: 1;
+  /*
+   * Sticky column-title HEAD row (`.ag-reflog-head`, `.ag-eol-row.is-head`,
+   * `.ag-filehistory-row.ag-filehistory-head`, `.ag-3way-head`). Four surfaces,
+   * one job, all four said `z-index: 1` before this name existed.
+   *
+   * It is NOT `--ag-z-sticky`, and the reason is worth the reading because it is
+   * a trap: those four rules can be retargeted at `--ag-z-sticky` in one search
+   * and replace, which looks like a rename and is really a value change (1 -> 2)
+   * that no screenshot would catch -- none of the four renders inside a diff pane
+   * (they live in the Reflog / EolGuard / FileHistory / ThreeWay dialogs, and
+   * ThreeWayStageDialog mounts no `.ag-gutter`), so nothing on screen moves. A
+   * merged step still teaches the next reader that a dialog header and the diff
+   * gutter are the same layer, which they are not. `--ag-z-row` had the right
+   * number and the wrong meaning: this row labels columns, it is not one of them.
+   * `hunk-check-layout.test.ts` keeps the two steps apart.
+   */
+  --ag-z-head: 1;
+  --ag-z-sticky: 2;
+  --ag-z-blame: 3;
+  --ag-z-hover: 4;
+  --ag-z-handle: 5;
+  --ag-z-overlay: 1100;
+  --ag-z-popup: 1200;
+  /*
+   * The guided tour (2.13.5). Above `--ag-z-popup` and therefore above the menus,
+   * palettes and AntD dialogs the tour points *at*: a spotlight that dimmed the
+   * target's own surface would contradict the one thing it is for. One name, one
+   * consumer — an opaque number here is a tour that quietly loses a stacking race
+   * to whichever popup was added last.
+   */
+  --ag-z-tour: 1300;
+}
+
+/*
+ * Data-density (DESIGN.md 2.13.1 「外观/数据密度」; App.tsx writes the attribute).
+ *
+ * Density changes the *spacing* scale, never a row height. That split is not a
+ * gap in this block, it is a decision already recorded in
+ * `theme/antdTheme.ts`: AntD's `compactAlgorithm` is applied for its size map
+ * (padding/margin measured 8 against 16) and then deliberately *undone* for
+ * `controlHeight`, because 「变更树行 24 / 提交行 26 / 弹出菜单行 30 | 固定」 is a
+ * published spec (5.2) rather than a taste value. Shrinking the row tokens here
+ * would undo that for the custom surfaces only, leaving AntD controls at spec
+ * height inside short rows — and would desync `ChangeTree.tsx`'s virtualizer
+ * estimate from the CSS it is measuring.
+ *
+ * Halving mirrors `genCompactSizeMapToken`, which is the AntD behaviour the
+ * setting is defined by; the AntD components on the same screen already shrink
+ * by the same factor, so a custom surface that did not would drift from the
+ * buttons beside it. The scale keeps its 4px step (2 × 4 × 8) so gaps stay on
+ * the same rhythm they have in comfortable.
+ */
+[data-density='compact'] {
+  --ag-space-1: 2px;
+  --ag-space-2: 4px;
+  --ag-space-3: 6px;
+  --ag-space-4: 8px;
+}
+
+/*
+ * 高对比档 (DESIGN.md 5.9 对比度行: AA 底线 + 4.8「高对比」P2).
+ *
+ * 推导规则（两条覆盖块共用，全部数值由 .tmp/probe-hc.mjs 按 WCAG 2.1 相对亮度
+ * 公式实测得出并可复算；验收记录 .tmp/probe-hc.log，开头五对官方示例先自校验
+ * 公式本身。注释 [x -> y] = 该 token 对其「真实底色集」的最差对比度，标准档 ->
+ * 高对比档）：
+ *  R1 文本对：把前景色在 sRGB 里向 #000000（亮档）/ #ffffff（暗档）线性混合，
+ *      取满足 7.00:1 的最小整数百分比（1.4.6 AAA，是 AA 4.5:1 的加强目标）。
+ *      底色集取该 token 的全部真实静态使用面：panel / app / chrome / log /
+ *      pill / diff tint / 标题栏渐变停靠点 / chip 自身 14% tint ——
+ *      不是只对着单一 panel 解。亮档渐变最浅停靠点 #d7edfe、暗档最深停靠点
+ *      #473a63 是多数文本 token 的最差底（渐变带标题栏上的 ↑↓ 指示、无效/加载
+ *      页签名、按钮 hover 边框都算在内；亮档停靠点自 D188 起是蓝相，其 L* 与被
+ *      替换的紫停靠点相同，故本条解出的深色前景不随换色相而变）。tab pill 只承载专用 token
+ *      --ag-tab-active-text（L 12.79 / D 12.17），故不进通用文本集。
+ *  R2 非文本 UI（边框、分隔线、滚动条、图谱泳道）：同法，目标 4.50:1
+ *      （1.4.11 底线 3:1 的加强目标）。
+ *
+ * 刻意不改的 token 及实测理由：
+ *  - --ag-text-primary（L 15.78 / D 11.65 于 panel）与 --ag-chrome-text-strong
+ *    （D 渐变最深处 8.44）：本已超 AAA；
+ *  - 各 *bg* 面板（app/chrome/panel/elevated/pill/log/diff-bg/tab-active-bg）：
+ *    底色自身不承载信息，其上最弱的 R1 文本在覆盖后全部 >= 7（复合态见下）；
+ *  - --ag-chrome-border / --ag-shadow-* / --ag-overlay-bg：纯装饰发线、投影与
+ *    遮罩，不属于 1.4.11 的「状态与边界」；--ag-divider 则按边界线索处理，
+ *    本档新增覆盖（R2）；
+ *  - --ag-graph-lane-0（L 5.23 / D 4.59 于 log 底）、暗档其余泳道
+ *    （4.59-6.71）：已达 R2，不叠加无意义的改动；
+ *  - --ag-ref-local/current/more：别名（分别指向 ref-chip 与 text-secondary），
+ *    --ag-ref-tag 与 --ag-status-watch 都是「琥珀作墨」的职责，别名
+ *    --ag-status-conflict-text，随本档覆盖自动随行就市。两个职责的比例都由 R1 的
+ *    --ag-status-conflict-text 行钉住（同一 hex、同一面集），此处只记各自最差的
+ *    真实落点（重算：.tmp/d190-rows.mjs；上一版写的 D 11.68 / 9.88 在任何暗档底色上
+ *    都复现不出来，已按盘上底色替换）：
+ *    （ref 标签透明无底，落在 log 最暗：L #593f00 8.84 / D #f2d387 10.72；
+ *      watch 徽章在 chrome 底：L 8.24 / D 10.14）；
+ *  - --ag-selected-text：L 别名 text-primary（新 20% 选中复合底上 9.62），
+ *    D 固定 #ffffff（新选中底 #403e48 上 10.50）。
+ *
+ * 两处如实记录的妥协（规则数学上不可行，取文本优先）：
+ *  1) 选中/hover 半透明填充：纯色达到 R2 的 4.5:1 需要亮档 75%、暗档 62% 的
+ *     色相占比（实测最小整数百分比），36% 占比时填充上 secondary 已跌到
+ *     4.49（L）/ 3.66（D），「填充 >= 4.5 且其上文本 >= 7」无解。取 20% 色相：
+ *     填充可辨识度从标准档的 1.23（L）/ 1.36（D）提到 1.40 / 1.66，其上全部
+ *     文本实测最差 5.17（L secondary 于 chrome 上 20% 填充 #cbc7e1）与 5.33
+ *     （D secondary 于渐变上 12% hover #594c75），均达 AA；而标准档自己的
+ *     secondary 在自己填充上只有 3.71（L）/ 3.78（D），连 AA 都不过——高对比
+ *     档顺手修复。选中态另有字重/边框/焦点环冗余。
+ *  2) --ag-word-highlight：行内词级记号。按 R1 只约束「高亮底上的文本」
+ *     （L 7.58 / D 7.02）；「高亮底 vs 所在行 tint >= 3」在保持文本 >= 7 的
+ *     前提下最优点只有 1.76-1.83（L）/ 1.33-1.42（D），不存在解。L 从
+ *     1.21 提到 1.76-1.83，D 把 6.92 的文本对抬到 7.02。
+ * 瞬时态记录：L chrome-text 在 chrome-hover 混色上 6.35（标准档同处 5.16）；
+ * D secondary 在 elevated 上 accent-12% hover 复合 6.83；D 草稿点在渐变上
+ * 5.85（非文本角色，按 R2 达标）。
+ * 禁用态（D52③「禁用 + 原因 tooltip」）：HC 下 AntD colorTextDisabled 覆盖为
+ * 不透明 HC secondary（见 antdTheme.ts，实测 L 7.12 / D 8.47，AA 通过）；
+ * app.css 自定义面的 opacity 0.45-0.6 在本车道之外，其混色实测值（2.20-4.63）
+ * 在 .tmp/probe-hc.log 的 DISABLED 段如实备案。
+ */
+[data-contrast='high'][data-theme='light'] {
+  /* R1 文本对（底色集 = 该 token 全部真实静态面，最差值入注释；tb1 = 渐变停靠点） */
+  --ag-chrome-text: #484c5a; /* [5.77 -> 7.10] chrome/标题栏渐变两停靠点（tb1 #d7edfe 最差） */
+  --ag-text-secondary: #494d54; /* [4.44 -> 7.05] panel/app/chrome/log/pill/tb1/tb2/add/del；tb1 #d7edfe 最差（渐变上无效/加载页签名同色） */
+  --ag-text-ignored: #494d55; /* [4.52 -> 7.04] 同上（含被忽略路径在 log 列表面） */
+  --ag-accent: #5436a6; /* [4.83 -> 7.10] 全文本集，tb1 最差；含渐变上的 behind-marker 文本角色 */
+  /* Accent roles, HC twin (plan fields, recomputed by accent-roles.test.ts). In
+     the light algorithm the seed *is* palette 6 and the step that clears the R1
+     text floor is the seed itself, so fill and text coincide with --ag-accent
+     here — an accident of the algorithm, not a rule (see the dark HC block). */
+  --ag-accent-fill: #5436a6; /* = plan.accentFill; 7.24 worst on its host faces (R2 >= 4.5); as text rides --ag-accent's R1 7.10 above */
+  --ag-accent-text: #5436a6; /* = plan.linkBase; same coincidence */
+  --ag-accent-ink: #ffffff; /* = plan.fillInk; measured on the fill, not a face: 8.55:1 on #5436a6 (>= R1) */
+  --ag-focus-ring: #5436a6; /* 跟随 accent；按 R2 复核 chrome 上 7.17 >= 4.5 */
+  --ag-ref-chip: #50308b; /* [5.85 -> 8.84] 平面（D171 后标签无自带 tint），最差面 = log；panel 9.83 */
+  /* 非文本角色（点/脊线/内嵌条纹/左边框），按 R2 面集复核：渐变 tb1 最差 7.02。
+     文本角色另有一档（见 :root 的 --ag-status-added-text），种子是 AntD
+     colorSuccess 的来源，不能为文本下沉。 */
+  --ag-status-added: #125927; /* [4.22 -> 7.02] 非文本集（panel/app/chrome/log/pill/渐变/addTint） */
+  /* 本档必须自己声明文本档：不声明就继承浅色标准 #177031，在本档 wash 上只有 4.42。
+     标准档那一档在这里远不够 —— 本档的 wash 是 20% 的 HC accent（#ddd7ed），比标准档
+     的 14%（#ebe5fa）深一档，是四个面里唯一压不住 7.0 的那个。沿 sRGB 向黑缩同色相，
+     直到 wash 上 7.03。 */
+  --ag-status-added-text: #104e22; /* [4.42 -> 7.03] 全文本集；最差面 = 选中 wash #ddd7ed；渐变 tb1 8.17 */
+  --ag-status-modified: #4a3093; /* [4.75 -> 7.03] D230：详情文件名吃本 token 后选中/scope wash 进入面集，旧值在 wash 上只剩 6.12（<R1 7.0），加深一档重解；色相仅移 0.3°，草稿点仍是色点（渐变上 8.16，按 R1 面集复核）。与正文 text-primary 分离度 1.60，红绿色觉下与 added/deleted 的分离 1.00/1.16 不降 */
+  --ag-status-deleted: #971922; /* [4.45 -> 7.04] 全文本集，含 del tint 面 */
+  --ag-status-conflict: #654800; /* [2.60 -> 6.30] 标记集（panel/app/chrome/pill/log/tb1-3/tint 10-18）最差 = 同色标记压在 18% tint 上 6.30，脏点于 chrome 7.10；本档 hex 在 D191 不动，但边框由 55% 混色改实色后于 panel 8.47（旧 2.77），本档唯一未达 SC 1.4.11 的一项随之闭合 */
+  --ag-status-conflict-text: #593f00; /* [6.05 -> 7.03] 全文本集；最差面 = 选中 wash #ddd7ed；渐变 tb1 8.16 */
+  --ag-word-highlight: #b9abeb; /* 其上 primary 7.58（记号例外规则见顶部妥协 2） */
+
+  /* R2 非文本 UI（最差底色实测） */
+  --ag-border: #66676a; /* [1.14 -> 4.70] panel/app/chrome/pill/tb1/tb2；含渐变上按钮 hover 边框与虚线无效头像框 */
+  --ag-divider: #68696a; /* [1.00 -> 4.61] panel/app/chrome/pill/log；卡片内发线是边界线索，本档按 R2 覆盖（标准档不覆盖，保持装饰性） */
+  --ag-log-border: #666970; /* [1.06 -> 4.61] log/panel/chrome */
+  --ag-tab-active-border: #5c677a; /* [1.30 -> 4.63] tab pill #dde8fc（自身面） */
+  --ag-diff-add-band: #607065; /* [1.15 -> 4.62] add tint/panel */
+  --ag-diff-del-band: #7c6568; /* [1.28 -> 4.54] del tint/panel */
+  --ag-scrollbar-thumb: #67696d; /* [1.38 -> 4.61] panel/app/chrome/log（tabstrip scrollbar-width:none，无 pill 滚动容器） */
+  --ag-scrollbar-thumb-hover: #4b4c4e; /* [1.78 -> 7.21]；比 thumb 再深一档恢复 hover 可辨序（标准档 hover 反而更浅=倒挂） */
+  --ag-graph-lane-1: #2c68dd; /* [4.11 -> 4.57] log */
+  --ag-graph-lane-2: #237e3c; /* [2.89 -> 4.58] log */
+  --ag-graph-lane-3: #916700; /* [2.83 -> 4.56] log */
+  --ag-graph-lane-4: #104a4f; /* 泳道角色：log 上 4.44 -> 8.93、panel 9.93（R2 非文字门槛之上）。文本角色自 D171 起是独立 token（下一行），不再靠本别名 */
+  --ag-graph-lane-5: #bd3888; /* [4.54 -> 4.62] log */
+  --ag-ref-remote: #104a4f; /* [5.82 -> 8.93] 文本角色（R1）；最差面 = log，panel 9.93 */
+
+  /* 妥协 1（见顶部）：选中填充 14% -> 20%、hover 从灰调改为同族 12%：
+     填充可辨 1.23 -> 1.40，其上全部文本最差 5.17（secondary 于 chrome 上 20%
+     填充 #cbc7e1，AA 通过；标准档 secondary 在自己 14% 填充上只有 3.71）。 */
+  --ag-hover-bg: color-mix(in srgb, var(--ag-accent) 12%, transparent);
+  --ag-selected-bg: color-mix(in srgb, var(--ag-accent) 20%, transparent);
+  --ag-scope-bg: color-mix(in srgb, var(--ag-accent) 10%, transparent); /* half of this mode's 20% */
+
+  /* 毛玻璃在本档归零（DESIGN.md 5.9 透明度行）。高对比档的工作是把一切边缘读清，
+     而模糊的作用恰好相反 —— 它让边缘变软。遮罩本身仍按 --ag-overlay-bg 满额压暗，
+     关掉模糊不减一分遮罩，所以不产生新的可读性债务。--ag-shadow-* 与
+     --ag-overlay-bg 沿用本文件顶部「刻意不改」一节：纯装饰，不属于 1.4.11。 */
+  --ag-scrim-blur: 0px;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Shell layers — chrome carries the violet wash, cards float above it */
+  --ag-app-bg: #191a1b;
+  --ag-chrome-bg: #26282d;
+  /* 面板接缝（DESIGN.md D204）：暗色留可见沟 —— 别名 chrome，与浅色同法。D187 曾把
+     暗色并入面板（seam=panel），用户实测「头部和下面的内容区贴在一起显得很割裂」后
+     改回：头部淡出落点正是 chrome，缝露出 chrome 后头部→缝→面板才有三层可读。
+     深色高对比不重定义，自动继承，沟保留。 */
+  --ag-seam-bg: var(--ag-chrome-bg);
+  --ag-titlebar-bg: linear-gradient(
+    90deg,
+    #473a63 0%,
+    #3f3459 16%,
+    #352f47 36%,
+    #2b2b34 54%,
+    #26282d 66%
+  );
+  --ag-chrome-text: #b9bac4;
+  --ag-chrome-text-strong: #e8e9ee;
+  --ag-chrome-hover: rgba(255, 255, 255, 0.08);
+  --ag-chrome-border: rgba(255, 255, 255, 0.09);
+
+  /* Semantic colours — dark theme (5.9, dark column; design baseline) */
+  --ag-panel-bg: #191a1b;
+  --ag-elevated-bg: #2d2f35;
+  --ag-pill-bg: #32353b;
+  --ag-border: #33363c;
+  /* Hairline inside a card: one step from panel-bg, never a full border. */
+  --ag-divider: #26272a;
+  --ag-text-primary: #d1d3da;
+  --ag-text-secondary: #9b9ea7;
+  /* Roles as declared in the light block above; the hexes differ because the
+     dark algorithm re-ramps the seed (planShades header cites the palette
+     tables): fill = ramp step 6, text = the pinned link step, ink = the fill
+     label AntD resolves. `--ag-accent` stays the seed and is used only where a
+     color-mix tint needs a hue base. */
+  --ag-accent: #8b5cf6;
+  --ag-accent-fill: #7951d4; /* plan.accentFill = dark ramp step 6 of the #8b5cf6 seed */
+  --ag-accent-text: #c4a8f3; /* plan.linkBase; 4.99 on the gradient stop, clears AA 4.5 on every face */
+  --ag-accent-ink: #ffffff; /* plan.fillInk; white on #7951d4 measures 5.33 (AA text) */
+  --ag-focus-ring: #8b5cf6;
+  --ag-diff-add-bg: #16312a;
+  --ag-diff-add-band: #2e5c3f;
+  --ag-diff-del-bg: #3a2024;
+  --ag-diff-del-band: #6a3438;
+  --ag-word-highlight: #43357a;
+  /* Syntax palette dark twin (D234): solved against panel/add/del and both
+     word-mark washes (standard and HC dark) at the AA 4.5 floor. */
+  --ag-syn-keyword: #ca97eb;
+  --ag-syn-type: #6ccfd8;
+  --ag-syn-function: #82aaff;
+  --ag-syn-params: #a6b0c3;
+  --ag-syn-literal: #f7b955;
+  --ag-syn-string: #7fd69a;
+  --ag-syn-number: #f0937e;
+  --ag-syn-symbol: #e5c07b;
+  --ag-syn-comment: #a6abb5;
+  --ag-syn-meta: #b8a6f0;
+  --ag-syn-tag: #ff8fa8;
+  --ag-syn-attr: #d7b06a;
+  --ag-syn-variable: #8ec2ff;
+  --ag-syn-operator: #c0c5cf;
+  --ag-ref-chip: #b3a1ff;
+  /* No text-role step is needed here: the teal lane is 6.66 on the dark log
+     surface (7.45 on the panel), already clear of AA, so the label keeps the
+     lane hue the light theme had to darken (see the note in :root). */
+  --ag-ref-remote: var(--ag-graph-lane-4);
+  --ag-status-added: #73c991;
+  /* No text step needed in this mode: the seed is already 5.11 on the darkest
+     text face here (the titlebar's first stop), so the alias keeps one green for
+     both jobs. The alias must still be *declared* — an undeclared token would
+     fall through to the light `#177031` and read 1.63 on this block's panel. */
+  --ag-status-added-text: var(--ag-status-added); /* 5.11 全文本面（最差 = 渐变首站 #473a63）*/
+
+  --ag-status-modified: #b3a1ff; /* 标准档值在 D230 后不动；面集并入 wash 后最差仍是 pill 的 5.54，由 STD_AA 钉住 */
+  --ag-status-deleted: #f14c4c;
+  /* 本档不需要文本档：种子在全部文本面上最差 4.73（渐变首站 #473a63），已过 AA，
+     所以别名给它即可 —— 与 added 同一处理。见 :root 的双职责说明。 */
+  --ag-status-conflict: #e5a50a;
+  --ag-status-conflict-text: var(--ag-status-conflict); /* 4.73 全文本面（最差 = 渐变首站 #473a63）*/
+  /* Mirror of the light token: 5.13:1 on the dark --ag-panel-bg (AA). */
+  --ag-text-ignored: #9b9ea7;
+  --ag-graph-lane-0: #8b7bf0;
+  --ag-graph-lane-1: #4c8df6;
+  --ag-graph-lane-2: #6aab73;
+  --ag-graph-lane-3: #d9a03c;
+  --ag-graph-lane-4: #29b8db;
+  --ag-graph-lane-5: #d479c7;
+
+  /* Log surface (commit list) */
+  --ag-log-bg: #1d2337;
+  --ag-log-border: #2a3148;
+
+  /* Active tab pill (blue, as in the reference editor tab) */
+  --ag-tab-active-bg: #243558;
+  --ag-tab-active-border: #2e4d89;
+  --ag-tab-active-text: #ffffff;
+
+  --ag-hover-bg: color-mix(in srgb, var(--ag-elevated-bg) 78%, transparent);
+  --ag-selected-bg: color-mix(in srgb, var(--ag-accent) 26%, transparent);
+  --ag-scope-bg: color-mix(in srgb, var(--ag-accent) 13%, transparent); /* half of 26% */
+  --ag-selected-text: #ffffff;
+  --ag-shadow-menu: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --ag-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 30px rgba(0, 0, 0, 0.28);
+  --ag-overlay-bg: rgba(0, 0, 0, 0.5);
+  /* Depth, dark twin. The frost carries over unchanged — a blur is a blur — but
+     the dim has to be denser to do the same work, because a dark UI has less
+     luminance to take away before content stops reading. The float shadow gains a
+     hairline rim instead of more black: on #17181a a black shadow is the same
+     colour as the background, so the lift would be invisible exactly where the
+     elevation is most needed. A light rim is what makes elevation legible here. */
+  --ag-scrim-blur: 10px;
+  --ag-shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 2px 4px rgba(0, 0, 0, 0.4), 0 18px 48px rgba(0, 0, 0, 0.6);
+  --ag-tour-scrim: rgba(0, 0, 0, 0.62);
+  --ag-tour-ring: 4px;
+  --ag-scrollbar-thumb: #3b3e46;
+  --ag-scrollbar-thumb-hover: #4d515a;
+}
+
+/*
+ * 高对比档 -- 暗色主题。推导规则、底色集定义、刻意不改清单与两处数学上不可行
+ * 的妥协，见上方亮色覆盖块的同一份说明（两档共用一套规则，方向取反：前景向
+ * #ffffff 混合）。此处每个 [x -> y] 均由 .tmp/probe-hc.mjs 实测，验收记录
+ * .tmp/probe-hc.log。
+ * 底色集教训（本档为何整体比上一版更亮）：标题栏渐变最深停靠点 #473a63 不是
+ * 装饰背景，它承载 chrome 文本、↑↓ 指示、无效/加载页签名与按钮 hover 边框；
+ * 只对静态面板求解的上一版值在它上面全线跌破档位（secondary 5.86 / accent
+ * 5.91 < 7，border 3.76 < 4.5），本档把渐变停靠点并入底色集后重新求解。
+ * 暗档补充说明：六条图谱泳道在 log 底本已 4.59-6.71 >= R2，全部不覆盖；
+ * 只有 --ag-ref-remote（chip 文本角色，最差 4.80 于自身 tint）不达 R1，
+ * 因此单独覆盖该别名而保持 --ag-graph-lane-4 原值，两角色各得其所。
+ */
+[data-contrast='high'][data-theme='dark'] {
+  /* R1 文本对 */
+  --ag-chrome-text: #d5d6dc; /* [5.30 -> 7.05] chrome/elevated/panel/标题栏渐变四个停靠点（tb1 #473a63 最差，含 hover 混色） */
+  --ag-text-secondary: #d5d6da; /* [3.82 -> 7.04] panel/chrome/elevated/pill/log/tb1-4/add/del；tb1 最差（渐变上无效/加载页签名同色） */
+  --ag-text-ignored: #d5d6da; /* [3.82 -> 7.04] 与 secondary 同解（标准档即为同值） */
+  --ag-accent: #ddd0fc; /* [2.42 -> 7.06] 全文本集，tb1 最差；标准档 2.42 连 AA 都不过（渐变上 behind-marker 文本角色同色） */
+  /* Accent roles, HC twin. This is the mode where one hex cannot serve all three
+     jobs: the seed clears R1 as text (7.06) but AntD paints the re-ramped dark
+     step 6 as the fill (#bfb4d9), and on that light fill white ink measures
+     1.95:1 — the invisible-badge defect — so plan.fillInk flips to the app
+     background. accent-roles.test.ts recomputes all three from the live plan. */
+  --ag-accent-fill: #bfb4d9; /* = plan.accentFill（暗算法把 HC 种子重排到 step 6）; 7.13 最差于其真实填充面（diff-add），R2 >= 4.5；配本块 ink 8.92，白墨同处仅 1.95 */
+  --ag-accent-text: #dfdae8; /* = plan.linkBase（colorLink pin）; 7.47 on tb1，R1 >= 7 */
+  --ag-accent-ink: #191a1b; /* = plan.fillInk（白墨在浅 fill 上 1.95 -> 翻转为 app 底）; 8.92 on fill */
+  --ag-focus-ring: #ddd0fc; /* 跟随 accent；按 R2 复核 pill 上 8.49 >= 4.5 */
+  --ag-ref-chip: #d1c6ff; /* [7.02 -> 9.82] 平面（D171 后标签无自带 tint），最差面 = log；panel 10.98 */
+  /* 非文本角色，同 :root 的分工；本档渐变首站 #473a63 是最差面。 */
+  --ag-status-added: #b1e1c1; /* [5.11 -> 7.02] 非文本集（panel/chrome/elevated/pill/log/渐变/addTint） */
+  /* 本档一档两用：同一个浅色既做点也做文本，因为 7.02 已经压住渐变首站。别名必须
+     显式声明 —— 不声明会继承浅色标准档的 #177031，在本档 panel 上只有 1.63。 */
+  --ag-status-added-text: var(--ag-status-added); /* 7.02 全文本集；最差面 = 渐变首站 #473a63 */
+  --ag-status-modified: #d7cdff; /* [5.54 -> 7.03] D230：详情文件名吃本 token 后 wash 进入面集，旧值在选中 wash 上 6.00（<R1 7.0），提亮一档重解，新最差=选中 wash 7.03；色相仅移 0.5°，代价是与正文 text-primary 同亮度（分离 1.00），HC 下靠色相区分状态——徽章色点与删除线仍在第二通道兜底。草稿点在渐变上 6.85 >= R2 */
+  --ag-status-deleted: #f9b2b2; /* [3.44 -> 7.05] panel/chrome/elevated/pill/log/add/del */
+  --ag-status-conflict: #ecbe4f; /* [5.69 -> 5.87] 非文本集（panel/chrome/elevated/pill/log/渐变/addTint）5.87 >= R2；文本职责移交下行（同集作文本只有 5.87 < 7.0） */
+  --ag-status-conflict-text: #f2d387; /* [5.87 -> 7.03] 全文本集（含 amberTint）；最差面 = 渐变首站 #473a63 */
+  --ag-word-highlight: #423479; /* 其上 primary 6.92 -> 7.02（记号例外规则见顶部妥协 2） */
+  --ag-ref-remote: #89d8eb; /* [6.66 -> 9.71] 文本角色（R1）；最差面 = log，panel 10.86 */
+
+  /* R2 非文本 UI */
+  --ag-border: #abadaf; /* [1.02 -> 4.54] panel/chrome/elevated/pill/log/tb1/tb2（tb1 最差）；含渐变上按钮 hover 边框 */
+  --ag-divider: #979799; /* [1.01 -> 4.59] panel/chrome/elevated（发线所在面）；边界线索按 R2 覆盖，标准档不覆盖 */
+  --ag-log-border: #8a8e9a; /* [1.15 -> 4.51] log/panel/chrome */
+  --ag-tab-active-border: #8e9fbf; /* [1.47 -> 4.56] tab pill #243558（自身面） */
+  --ag-diff-add-band: #7d9a88; /* [1.80 -> 4.55] add tint/panel */
+  --ag-diff-del-band: #a7878a; /* [1.53 -> 4.59] del tint/panel */
+  --ag-scrollbar-thumb: #95979b; /* [1.25 -> 4.57] panel/chrome/elevated/log（含 elevated 弹层；无 pill 滚动容器） */
+  --ag-scrollbar-thumb-hover: #adafb3; /* [1.68 -> 6.09]；比 thumb 更亮恢复 hover 可辨序（标准档倒挂同 L） */
+
+  /* 妥协 1（见亮色块顶部）：选中 26% -> 20%、hover 改为同族 12%：
+     标准档 secondary 在自己 26% 填充上只有 3.78（AA 都不过），20% 修复到最差
+     5.33（secondary 于渐变上 12% hover #594c75）；填充可辨度 1.36 -> 1.66；
+     selected-text #ffffff 不覆盖：新选中底 #403e48 上实测 10.50。 */
+  --ag-hover-bg: color-mix(in srgb, var(--ag-accent) 12%, transparent);
+  --ag-selected-bg: color-mix(in srgb, var(--ag-accent) 20%, transparent);
+  --ag-scope-bg: color-mix(in srgb, var(--ag-accent) 10%, transparent); /* half of 20% */
+  /* 同上（亮色 HC 块）：本档模糊归零，遮罩不减。 */
+  --ag-scrim-blur: 0px;
+}

@@ -1,0 +1,171 @@
+/*
+ * Failure dialog (DESIGN.md 2.10.4). Own file, imported by the component itself,
+ * because it is the only surface that uses these classes — a dialog's chrome does
+ * not belong in the shell stylesheet that every window paints on startup.
+ *
+ * No literal colours or fonts: everything resolves to tokens/theme/tokens.css, so
+ * the dark theme and the UI-scale/font-size settings reach this surface the same
+ * way they reach the rest of the app.
+ */
+
+/* Shell: AntD's non-wireframe modal body carries zero padding of its own (only
+ * the header's margin-bottom separates it from the title), so the reason block
+ * would sit flush under the title. The house precedent (.ag-conflict-modal,
+ * .ag-compare-modal, .ag-eol-dialog in app.css) re-adds one token step here.
+ * Lives in this file, not dialogs.css, because this dialog's chrome is owned by
+ * the component that imports this stylesheet. */
+.ag-failure-modal .ant-modal-body {
+  padding-top: var(--ag-space-2);
+}
+
+/* The reason is the first thing read and the one line that must survive a
+ * screenshot, so it carries the primary text weight at the UI size rather than the
+ * de-emphasised hint size used under it. */
+.ag-failure-reason {
+  margin: 0 0 var(--ag-space-3);
+  color: var(--ag-text-primary);
+  font-size: var(--ag-font-size);
+  line-height: var(--ag-leading-ui);
+  white-space: pre-line;
+  user-select: text;
+}
+
+/* Engine label for an arm this build cannot execute. Reads as a heading, not as a
+ * disabled button, so nobody hunts for the control that isn't there. */
+.ag-failure-fix-label {
+  margin-bottom: var(--ag-space-1);
+  color: var(--ag-text-primary);
+  font-weight: var(--ag-weight-strong);
+  font-size: var(--ag-font-size);
+}
+
+/* The command to run by hand. Monospace and selectable for the same reason the
+ * error detail is: it is text the user pastes into a terminal, so a wrapped path
+ * must be copyable without picking up the line break. */
+.ag-failure-steps {
+  margin: var(--ag-space-2) 0 0;
+  padding: var(--ag-space-2);
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  background: var(--ag-pill-bg);
+  color: var(--ag-text-primary);
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-code);
+  line-height: var(--ag-leading-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* Outcome zone: what a click inside this dialog produced (a config write that did
+ * not help, or an integrity verdict). It gets the same divider treatment as the
+ * details block above it because it is a separate zone in the same sense — text
+ * that did not come from the failure itself — and two zones answering different
+ * questions must not read as one continuous paragraph. */
+.ag-failure-outcome {
+  margin-top: var(--ag-space-3);
+  padding-top: var(--ag-space-1);
+  border-top: 1px solid var(--ag-divider);
+}
+
+/* Damaged-object verdict. Same token the copy-failure line uses for "something is
+ * wrong but nothing is lost", because a corrupt object is a warning about the
+ * repository rather than an error about the operation: the operation's own failure
+ * already has the error colour in the reason line, and a second red would rank the
+ * two instead of separating them. */
+.ag-failure-fix-label-warn {
+  color: var(--ag-status-conflict-text);
+}
+
+.ag-failure-details {
+  margin-top: var(--ag-space-3);
+  border-top: 1px solid var(--ag-divider);
+  padding-top: var(--ag-space-1);
+}
+
+/* The disclosure is a link, not a button: it changes what is shown and confirms
+ * nothing, and a bordered button here would compete with the recovery action. */
+.ag-failure-details-toggle {
+  padding: 0;
+  height: auto;
+}
+
+.ag-failure-details-body {
+  margin-top: var(--ag-space-1);
+}
+
+/* Height budget, not a taste number: the reason and the action must stay on screen
+ * while the detail is open (2.10.4 puts the action above the fold), so the block is
+ * capped at the room left over in the *minimum* window the design promises
+ * (5.2 「最小 1100×700」) — 40% of 700px is 280px, and the px half keeps that
+ * reading on a tall display where a bare 40vh would invite a scroll no one does. */
+.ag-failure-details-text {
+  --ag-failure-details-max-h: min(40vh, 280px);
+  max-height: var(--ag-failure-details-max-h);
+  margin: 0;
+  padding: var(--ag-space-2);
+  overflow: auto;
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  background: var(--ag-panel-bg);
+  color: var(--ag-text-secondary);
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-code);
+  line-height: var(--ag-leading-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ag-scrollbar-thumb) transparent;
+}
+
+.ag-failure-details-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-2);
+  margin-top: var(--ag-space-1);
+}
+
+/* `body` sets `user-select: none` (app.css), and this row carries the 诊断编号
+ * itself. Selectable because the copy button is not guaranteed to work — when both
+ * clipboard paths fail, `diagnosticIdNotCopied` leaves the number on screen with the
+ * only remaining route out being a drag-select. A number that can be read but not
+ * lifted is exactly the affordance the field exists to provide, so the label and the
+ * feedback spans take the rule too rather than carving out the value span alone:
+ * four selectors for one property would be a maintenance cost with no gain. */
+.ag-failure-details-state {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-gutter);
+  user-select: text;
+}
+
+/* Copy failure is a warning rather than an error: nothing was lost, the clipboard
+ * was merely unavailable, and the text above is still selectable. */
+.ag-failure-details-state-warn {
+  color: var(--ag-status-conflict-text);
+}
+
+/* Crash fallback rendered as a window-wide layer (`UiCrashBoundary`'s `overlay`
+ * prop — the dialog-host and welcome boundaries, whose own slots are not content
+ * rows). Same shape and the same 1100 as `.ag-open-card-layer` (open-flow.css):
+ * above AntD's dialog layer (1000 — a crashed host's half-open dialog stays under
+ * the card, and the card's 重载 is the way out) and below the shell context menu
+ * (`.ag-menu`, 1200), so the two overlay cards in this app layer identically
+ * instead of inventing a second height in the stack. */
+.ag-crash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--ag-z-overlay);
+  background: var(--ag-overlay-bg);
+}
+
+/* Same frost as `.ag-open-card-layer` (open-flow.css). A crashed host is the one
+   state least allowed to look like a dead renderer, and a blurred backdrop is the
+   signal that the shell around it still lives and is offering 重载. The alpha is
+   untouched: the card's own contrast does not depend on the scrim. */
+@media (prefers-reduced-transparency: no-preference) {
+  .ag-crash-overlay {
+    backdrop-filter: blur(var(--ag-scrim-blur));
+    -webkit-backdrop-filter: blur(var(--ag-scrim-blur));
+  }
+}

@@ -1,0 +1,372 @@
+/*
+ * Entity panels that sit beside the history view (Stash / Worktree / Submodule).
+ *
+ * Split out of app.css because these panels share one job — a list of git
+ * entities with a status badge per row — and grow independently of the shell.
+ * Colours and sizes come from ./theme/tokens.css only (5.9).
+ */
+
+/*
+ * Submodule pane (2.9.2 采纳 3)
+ *
+ * The row layout mirrors `.ag-worktree-row`'s documented proportions: the dock is
+ * user-dragged (220–600px) inside a window that can be 1100px wide, so the two
+ * text columns shrink and ellipsis (the full path is the row's tooltip) while
+ * only the state tag and the flag tags keep their width — a truncated "unknown"
+ * or a clipped "+" would be a wrong statement about the row.
+ */
+.ag-submodule-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.ag-submodule-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--ag-space-1) var(--ag-space-2);
+}
+
+.ag-submodule-count {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-xs);
+  flex: none;
+}
+
+.ag-submodule-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ag-space-2);
+  padding: var(--ag-space-4);
+  color: var(--ag-text-secondary);
+}
+
+.ag-submodule-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-2);
+  min-height: var(--ag-commit-row-h);
+  /* Half-step, floored at 2px so it holds under the compact density; see
+     `.ag-worktree-row` in app.css for why the inset cannot move the row. */
+  padding: var(--ag-space-1-2) var(--ag-space-1);
+  /* D211: 行线去掉（IDEA 无行线），与提交/worktree/stash 行同一读法；hover 与
+     is-selected 的底色仍把行分开。占位保留，下面的规则只给高对比档把色请回。 */
+  border-bottom: 1px solid transparent;
+  /* Same as `.ag-commit-row` and `.ag-change-row`: the row is clickable, but the
+     pointer hand belongs to links that leave the view. Here a click selects and a
+     double-click opens a tab — both stay inside the window, so the text cursor would
+     be the wrong promise and the hand an overstatement. */
+  cursor: default;
+}
+
+/* D211 的 HC 例外（D208 同法）：高对比档下这条线是骨架线。 */
+[data-contrast='high'] .ag-submodule-row {
+  border-bottom-color: var(--ag-border);
+}
+
+.ag-submodule-row:hover {
+  background: var(--ag-hover-bg);
+}
+
+/*
+ * Selection and the post-write marker (2.9.3).
+ *
+ * A selected row reuses `--ag-selected-bg` exactly as the stash, file-history and
+ * change rows do — the two lists beside this pane already say "this set is chosen"
+ * with that token, and a second selection colour inside the same window would mean
+ * two answers to one question. The semantic *text* token is not switched (unlike
+ * `.ag-change-row.is-selected`): the state badge in each row carries its own
+ * semantic colour, and overriding `color` here would repaint the amber "needs your
+ * action" tags as chosen-text, which is a statement about the submodule, not about
+ * the selection.
+ */
+.ag-submodule-row.is-selected {
+  background: var(--ag-selected-bg);
+}
+
+/*
+ * `is-affected` marks the rows the last write's answer describes. It is a static
+ * left bar, not a timed flash: the store clears `affected` on the next plain
+ * refresh (its documented lifetime), so the marker's duration is a fact about the
+ * repository rather than a stopwatch, and any animation duration here would be a
+ * second, competing answer to "how long does this mean anything". The bar sits on
+ * the leading edge so it stays legible under a selected row's background, and it
+ * uses the accent rather than the green "added" token because the batch's outcome
+ * is the *scope* the user approved, not a claim that every row succeeded — the DTO
+ * says "highlight rows, never claim success". 2px is the narrowest inset bar that
+ * reads as deliberate next to the rows' own 1px separators.
+ */
+.ag-submodule-row.is-affected {
+  box-shadow: inset 2px 0 0 var(--ag-accent-fill);
+}
+
+/* Both the toolbar's select-all box and each row's box: `flex: none` is the whole
+   rule, and it matters because the two text columns are the flex shrink targets
+   (see `.ag-submodule-main`) — a checkbox allowed to shrink would be the thing that
+   gets clipped at the dock's 220px minimum, in a pane whose writes are aimed at it. */
+.ag-submodule-check {
+  flex: none;
+}
+
+.ag-submodule-selected {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-xs);
+  flex: none;
+  /* The count changes under the cursor on every click; tabular digits stop the two
+     buttons beside it from shifting sideways, the reasoning `.ag-submodule-tag`
+     records for the badges. */
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-submodule-main {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ag-space-1);
+  min-width: 0;
+  /* 2 : 3 against the detail column, the worktree row's documented split: the
+     path is what the user chose, so it stays identifiable without a tooltip even
+     at the dock's minimum width. */
+  flex: 2 1 0;
+}
+
+.ag-submodule-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.ag-submodule-name {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: none;
+  max-width: 40%;
+  /* 40% is the ceiling that keeps the path — the row's primary identifier —
+     above half the column even when a manifest name is pathologically long. */
+}
+
+.ag-submodule-detail {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ag-space-2);
+  min-width: 0;
+  flex: 3 1 0;
+}
+
+.ag-submodule-branch {
+  color: var(--ag-ref-chip);
+  font-size: var(--ag-font-size-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* The masked URL is machine text the user verifies by eye (4.10), so it gets the
+ * mono face like hashes elsewhere; the describe suffix is git metadata for the
+ * same reason. Repo-authored text renders as text — React escapes it — and the
+ * ellipsis plus the row title keeps a hostile manifest from reflowing the pane. */
+.ag-submodule-url,
+.ag-submodule-describe {
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-xs);
+  color: var(--ag-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* "no URL" is a fact about the row (unconfigured has no manifest), so it is
+ * deliberately quieter than a real URL: never mistake it for an address. */
+.ag-submodule-url-missing {
+  color: var(--ag-text-ignored);
+}
+
+.ag-submodule-flags {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  flex: none;
+}
+
+/*
+ * State tag and flag tags follow the ref-chip shape (11px, 16px line, 3px
+ * radius, 1px solid currentColor) so they read as the same kind of information
+ * as the commit-list chips, and reuse semantic tokens only.
+ *
+ * The colour is the state's meaning (see the pane's stateBadgeClass): green
+ * answers "working" (--ag-status-added-text, the TEXT step of the file-list added
+ * token that already means "healthy output" there — these tags are words, and the
+ * seed is the fill/dot step, so the split in theme/tokens.css applies), amber
+ * answers "needs your action"
+ * (--ag-status-conflict, the warning tone `.ag-dialog-warning` and the worktree
+ * `locked` tag use), red answers "broken" (--ag-status-deleted, the tone the
+ * failed-read notice already carries). `uninitialized` and `missing` are amber
+ * rather than red on purpose: both are the ordinary state after a clone without
+ * `--recurse-submodules`, and painting the whole list red there would cry
+ * failure at a working repository.
+ */
+.ag-submodule-tag,
+.ag-submodule-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  padding: 0 var(--ag-space-1);
+  border: 1px solid currentColor;
+  border-radius: var(--ag-radius-xs);
+  font-size: var(--ag-font-size-xs);
+  line-height: var(--ag-chip-h);
+  white-space: nowrap;
+  /* Counts change on every refresh; tabular digits keep a badge from resizing
+     mid-glance, the same reasoning `.ag-divergence` records. */
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-submodule-tag.is-populated {
+  color: var(--ag-status-added-text);
+}
+
+.ag-submodule-tag.is-uninitialized,
+.ag-submodule-tag.is-missing {
+  color: var(--ag-status-conflict-text);
+}
+
+.ag-submodule-tag.is-unconfigured,
+.ag-submodule-tag.is-conflicted {
+  color: var(--ag-status-deleted);
+}
+
+/* `+` says the checkout differs from the recorded gitlink — the same "modified
+ * against the recorded truth" relationship the purple modified token carries in
+ * the file list. */
+.ag-submodule-flag.is-glyph {
+  color: var(--ag-status-modified);
+  font-family: var(--ag-font-mono);
+}
+
+.ag-submodule-flag.is-dirty {
+  color: var(--ag-status-conflict-text);
+}
+
+.ag-submodule-flag.is-conflict {
+  color: var(--ag-status-deleted);
+}
+
+/* `unknown` is de-emphasised like the worktree `stale` tag: it reports the
+ * absence of a count, so it must not compete for attention with real ↑/↓
+ * counts — while staying visible text, never an empty slot (D32). */
+.ag-submodule-flag.is-unknown {
+  color: var(--ag-text-ignored);
+}
+
+/* `matches` is neutral rather than green: green already answers for the state
+ * tag, and a second green badge would overstate "in sync" — the checkout equals
+ * the recorded commit on a detached HEAD, which the tooltip spells out. */
+.ag-submodule-flag.is-matching {
+  color: var(--ag-text-secondary);
+}
+
+/* The ↑/↓ counts carry their own semantic colour through `.ag-ahead`/
+ * `.ag-behind` (app.css); the class word stays secondary so a two-tone badge
+ * does not invent a fourth semantic colour for "diverged". */
+.ag-submodule-flag.is-ahead,
+.ag-submodule-flag.is-behind,
+.ag-submodule-flag.is-diverged {
+  color: var(--ag-text-secondary);
+}
+
+/*
+ * The one message the pane shows on its own area — same posture as
+ * `.ag-worktree-notice`: neutral for a fact about the repository (the deviation
+ * probe stopped early), the failed-read colour for a genuine failure.
+ */
+.ag-submodule-notice {
+  /* The notices sit outside the scroller (the nav hook needs the rows to be the
+     scroller's only children), so they carry the horizontal inset the scroller's
+     padding used to give them. */
+  margin: var(--ag-space-2) var(--ag-space-2) 0;
+  padding: var(--ag-space-2) var(--ag-space-3);
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  background: var(--ag-elevated-bg);
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-sm);
+}
+
+.ag-submodule-notice.is-failed {
+  color: var(--ag-status-deleted);
+}
+
+/* The stale-rows line sits inside the failed notice and stays one step quieter
+ * than the failure itself: it qualifies the rows below, it is not a second
+ * error. */
+.ag-submodule-stale {
+  margin-top: var(--ag-space-1);
+  font-size: var(--ag-font-size-xs);
+}
+
+.ag-submodule-credential-warn {
+  margin: var(--ag-space-2) var(--ag-space-2) 0;
+}
+
+.ag-submodule-loading,
+.ag-submodule-pane > .ag-empty {
+  margin-inline: var(--ag-space-2);
+}
+
+/*
+ * The write confirmations (2.9.3), same structure as `.ag-worktree-confirm`:
+ * subject first, then the cost. The list is the difference — a worktree removal
+ * names one path, an update names however many the user selected — so the list
+ * gets its own scroll box rather than growing the modal without limit.
+ */
+.ag-submodule-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-2);
+}
+
+/*
+ * The paths are the scope the user is approving, so they are the first thing in the
+ * dialog and they wrap instead of ellipsis (git's own spelling, one per line, in
+ * selection order). `overflow-wrap: anywhere` matches `.ag-worktree-confirm-path`:
+ * a path with no separator in 40 characters is ordinary on Windows (`\\?\` prefixes
+ * and long UNC roots) and would otherwise widen the modal.
+ *
+ * The height ceiling is `--ag-menu-max-h` — the token the context menu already uses
+ * for "a list inside an overlay must stay inside the window with room for its
+ * buttons" (min(70vh, 560px)). Reusing it beats a fresh vh fraction here for the
+ * same reason the selection colour reuses `--ag-selected-bg`: a confirmation that
+ * opened after a menu the user just used must not be able to stand taller than that
+ * menu, and a second constant would drift the moment the menu's is adjusted.
+ */
+.ag-submodule-confirm-list {
+  margin: 0;
+  padding-left: var(--ag-space-4);
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-sm);
+  overflow-wrap: anywhere;
+  max-height: var(--ag-menu-max-h);
+  overflow: auto;
+}
+
+/* The skipped line is amber because it reports a thing the user asked for that will
+ * not happen — the same "needs your action" tone the state tags and the worktree
+ * `locked` tag carry. It must not read as success, and it must not read as an error
+ * either: nothing failed, git simply has no safe command for those rows. */
+.ag-submodule-confirm-skipped {
+  color: var(--ag-status-conflict-text);
+  font-size: var(--ag-font-size-sm);
+}
+
+.ag-submodule-confirm-hint {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-sm);
+}

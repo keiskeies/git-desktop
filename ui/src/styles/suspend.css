@@ -1,0 +1,101 @@
+/*
+ * Suspended-repository affordances (DESIGN.md 4.7 挂起): the tab badge and the
+ * "restoring from cache" veil that a returning tab shows while its snapshot is
+ * replayed. Separate from app.css because the state is owned by the session
+ * layer, not by a panel. Only ../theme/tokens.css supplies values (5.9).
+ */
+
+/*
+ * Parked tab. Two signals, because the badge alone is too quiet at 22px and a
+ * dimmed name alone is indistinguishable from `.is-loading` (a tab whose first
+ * snapshot has not arrived). The glyph states the fact; the recessed name says
+ * "this one is not working" without competing with the accent the active pill
+ * owns. `--ag-status-watch` is the established "not live right now" tone (4.4),
+ * which is exactly the semantics here — watching is off — so the chrome keeps
+ * one colour per severity class across both surfaces.
+ */
+.ag-repo-tab.is-suspended .ag-tab-name {
+  color: var(--ag-text-secondary);
+}
+
+.ag-tab-suspended {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--ag-status-watch);
+  font-size: var(--ag-font-size-gutter);
+}
+
+/*
+ * The avatar is the part the eye scans for, so the parked state also quiets it.
+ * Not `opacity` — an opacity filter would fade the gradient's colours towards
+ * the tab background and read as a disabled/broken tab, which is `.is-invalid`'s
+ * job (5.10). A neutral background plus secondary text says "idle" instead.
+ */
+.ag-repo-tab.is-suspended .ag-tab-avatar {
+  background: var(--ag-pill-bg);
+  color: var(--ag-text-secondary);
+}
+
+/*
+ * Snapshot veil (4.7 「切回先渲染快照再后台刷新」). Covers the workspace grid only:
+ * the tab strip, status bar and dialog hosts stay live, because dismissing a
+ * restore must remain possible even if the replay is slower than DESIGN 3's
+ * 100ms budget. Absolute rather than a grid row so the snapshot underneath keeps
+ * its exact layout — the point of the veil is that what you see is the last
+ * snapshot, not a skeleton.
+ *
+ * `--ag-overlay-bg` is the modal scrim token. It is used here at face value and
+ * not lightened: the panels under it are dense text, and anything more
+ * transparent leaves a ghost of the previous repository's rows readable through
+ * a spinner, which is how a stale diff gets mistaken for a current one.
+ */
+.ag-restore-veil {
+  position: absolute;
+  inset: 0;
+  z-index: var(--ag-z-sticky);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ag-space-2);
+  background: var(--ag-overlay-bg);
+  color: var(--ag-text-primary);
+  font-size: var(--ag-font-size);
+}
+
+/* Blurring the tab behind this veil is the point of it: a frozen tab is legibly
+   frozen when it is smeared rather than merely darkened, and the frost is the only
+   cue separating "the app is thinking" from "the app has hung". The veil's alpha is
+   deliberately not traded away for the effect — the label's 4.5:1 above needs the
+   full --ag-overlay-bg, as the comment above this rule argues. */
+@media (prefers-reduced-transparency: no-preference) {
+  .ag-restore-veil {
+    backdrop-filter: blur(var(--ag-scrim-blur));
+    -webkit-backdrop-filter: blur(var(--ag-scrim-blur));
+  }
+}
+
+/*
+ * The readout sits on a panel chip rather than directly on the scrim:
+ * `--ag-overlay-bg` is only a 36% darkening in light theme, and secondary text
+ * over the panels behind it does not clear 4.5:1 (5.9). The chip reuses the
+ * card tokens, so it is the same surface every other panel uses. The spinner
+ * above it is what marks this as progress, so the chip is not mistaken for a
+ * dialog — there is nothing to click while a snapshot replays.
+ */
+.ag-restore-veil-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ag-space-2);
+  padding: var(--ag-space-3) var(--ag-space-4);
+  background: var(--ag-panel-bg);
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-card-radius);
+  box-shadow: var(--ag-shadow-card);
+}
+
+.ag-restore-veil-label {
+  color: var(--ag-text-secondary);
+}

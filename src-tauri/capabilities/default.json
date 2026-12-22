@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability for the primary window and the 「在新窗口打开」 escape-hatch windows (4.7). `windows` is matched by glob, and a window that matches no capability gets no IPC access at all, so every label `cmdline::next_window_label` can produce must be covered here. Only the plugins the UI actually uses are granted; the custom command surface is application-defined. `updater:default` is deliberately absent: the UI never imports `@tauri-apps/plugin-updater`, and every updater call goes through the `update_*` commands in `src-tauri/src/update.rs`, which own the throttle, the delivery classification and the confirm-before-install step. Granting the plugin's own check/download/install commands would expose the same power with none of those gates, for no capability the UI uses. `log:default` is absent for the same reason: the log sink lives in Rust (`logging.rs`) and the webview has no reason to write to it — a log line from untrusted page script would defeat the masking that `logging::mask_path` performs on the Rust side. `store:default` is absent, and unlike those two it had to be *revoked* rather than simply omitted: the plugin was registered in `src-tauri/src/main.rs` and this permission was granted alongside it, yet no module imported `@tauri-apps/plugin-store` and no Rust code called it, so the grant exposed a persistent key–value surface to page script for no capability the UI has. Settings go through the `settings_save` command instead. (DESIGN.md D193) `core:window:allow-close` and `-destroy` are granted explicitly because `core:window:default` is a *read-only* set (its own generated default lists only the getters: `get-all-windows`, `scale-factor`, the sizes and the `is-*` queries): without them the 「关闭窗口」 button and the last-window close of a detached Diff pane (缺口二, `closeDetachedWindow` in `ui/src/App.tsx`) would reject at the ACL boundary. Nothing else in the UI closes a window from script — every other close is the OS title bar — so this is the narrowest grant that lane can have. `core:window:allow-create` is deliberately absent: windows are built in Rust (`launch::open_new_window`), which owns the label namespace and the window cap.",
+  "windows": ["main", "main-*"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-close",
+    "core:window:allow-destroy",
+    "dialog:default",
+    "window-state:default"
+  ]
+}

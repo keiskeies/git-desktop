@@ -1,0 +1,206 @@
+/*
+ * Loading-state surfaces for DESIGN.md 5.10 「空态 / 加载态 / 错误态」.
+ *
+ * Owned by the 5.10 loading-row work; imported once from main.tsx after
+ * app.css so token cascade order matches the other panel stylesheets.
+ * Not for: the parked-repository veil (suspend.css:46 — a snapshot replay is
+ * deliberately NOT a skeleton) or the log pagination row (`.ag-log-more`,
+ * app.css:1884 — 5.10 already prescribes it as a bottom spinner row and already
+ * honours the spec's row height through `--ag-commit-row-h`; documented where it is
+ * rendered, in CommitListPane.tsx, not restyled here).
+ */
+
+/* ---------- First-open skeleton (5.10 「仓库首开（无快照）」) ---------- */
+
+/*
+ * Scroll/clip context for the skeleton rows. Mirrors `.ag-change-tree`
+ * (app.css:928) exactly — same padding, same `position: relative` — so the
+ * skeleton occupies the identical visual region the real tree will paint into;
+ * `overflow: hidden` (not `auto` as on the real tree) is the overflow-tolerance
+ * rule from Skeleton.tsx: during loading the 10 spec rows (DESIGN.md 5.10) may
+ * exceed a short pane, and a temporary scrollbar would itself be a layout
+ * shift when real data lands. The host `.ag-commit-tree-wrap` (app.css:921)
+ * already clips, but restating it here keeps the promise local to the class.
+ */
+.ag-skeleton-rows {
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+  padding: var(--ag-space-1) var(--ag-space-2);
+}
+
+/*
+ * One placeholder row. Geometry is copied from the real row selectors, which
+ * is what makes the skeleton→data swap free of layout shift:
+ *   - height: `--ag-change-row-h` (24px, D240), from `.ag-change-row` (app.css:943)
+ *     — the same token the virtualizer estimates with (ChangeTree.tsx).
+ *   - display/gap/padding: `.ag-change-row`'s flex row with `gap:
+ *     --ag-space-1` and `padding-right: --ag-space-2`.
+ * A section row additionally carries `margin: 2px 0` (`.ag-change-row.is-section`,
+ * app.css:966); the skeleton models leaf rows (the dominant shape) and leaves
+ * the section margins to the first real paint — reproducing the pill here would
+ * imply a grouping the engine has not reported yet.
+ */
+.ag-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  height: var(--ag-change-row-h);
+  padding-right: var(--ag-space-2);
+  /* The depth-0 case of the indent real rows compute in TSX
+     (`ChangeTree.tsx` `rowIndent`, which is
+     `calc(--ag-tree-indent-base + depth * --ag-tree-indent-step)`). The skeleton
+     models depth-0 leaf rows, so it takes the base step alone — without it every
+     slot column sits one indent too far left and the skeleton→data swap becomes a
+     horizontal shift. Both files now read the same token, so the two cannot drift
+     apart the way they did when this was a bare `6px` beside a comment. */
+  padding-left: var(--ag-tree-indent-base);
+}
+
+/* Shared ink for the placeholder blocks. Same language as `.ag-blame-skeleton`
+   (app.css:3983): the elevated-surface token striped against itself. Unlike
+   blame — which sits inline inside stable diff rows and stays static — the
+   first-open skeleton replaces the whole pane, so it carries the shimmer
+   animation below. */
+.ag-skeleton-block {
+  display: block;
+  border-radius: var(--ag-radius-hairline);
+  background: repeating-linear-gradient(
+    90deg,
+    var(--ag-elevated-bg) 0 10px,
+    color-mix(in srgb, var(--ag-elevated-bg) 60%, transparent) 10px 20px
+  );
+  /* Animate the gradient's *paint position* only: background-position is not a
+     layout property, costs no reflow, and composites cheaply — the app runs an
+     idle-RSS/first-paint budget (DESIGN.md 3), and a width/opacity keyframe
+     would relayout or repaint ten rows 60×/s for no information gain. */
+  background-size: 200px 100%;
+  animation: ag-skeleton-slide 1.6s linear infinite;
+}
+
+@keyframes ag-skeleton-slide {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 200px 0;
+  }
+}
+
+/*
+ * Slot metrics, each cited from the selector it copies so the swap is a
+ * same-box replacement (`.ag-skeleton-rows` clips overflow, so the 10 spec
+ * rows never scroll — see above):
+ *   check: 16px wide — the antd Checkbox inner square is `controlInteractiveSize`
+ *     = 16px, the box `.ag-row-check` (app.css:1000) centres in the row;
+ *   icon: 16px = `--ag-icon-size` (tokens.css:166), from `.ag-row-icon` (app.css:1008);
+ *   name: flex-1, from `.ag-row-name` (app.css:1026); width set per row from JS
+ *     (`--ag-skeleton-name-w`, Skeleton.tsx) for the ragged path edge;
+ *   badge: 18px wide, from `.ag-status-badge` (app.css:708).
+ * `flex: none` everywhere mirrors the same rule on the real slots.
+ */
+.ag-skeleton-check {
+  width: 16px;
+  flex: none;
+}
+.ag-skeleton-icon {
+  width: var(--ag-icon-size);
+  height: 8px; /* 8px bar, the ink height `.ag-blame-skeleton` (app.css:3983) uses */
+  flex: none;
+}
+.ag-skeleton-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: var(--ag-skeleton-name-w, 70%);
+  height: 8px;
+}
+/*
+ * Real file rows carry the badge flush right only because `.ag-row-name`'s
+ * `flex: 1` absorbs the slack; the skeleton name is capped, so an explicit
+ * absorber keeps the badge slot at the same x-position as the longest real row
+ * would place it, instead of drifting left.
+ */
+.ag-skeleton-spacer {
+  flex: 1;
+}
+.ag-skeleton-badge {
+  /* 18px, the ink width `.ag-status-badge` sets (app.css:708); the real badge
+     also gets `margin-left: --ag-space-1` via `.ag-change-row .ag-status-badge`
+     (app.css:1045) which the row gap already accounts for here. */
+  width: 18px;
+  height: 8px;
+  flex: none;
+}
+
+/*
+ * Reduced motion: the shimmer is decoration over an `aria-busy` region, so the
+ * bars simply stop moving (`.ag-blame-skeleton` needs no equivalent rule — it
+ * never animates).
+ */
+@media (prefers-reduced-motion: reduce) {
+  .ag-skeleton-block {
+    animation: none;
+  }
+}
+
+/* ---------- 顶部 2px 进度条 (5.10) ---------- */
+
+/*
+ * Height 2px: DESIGN.md 5.10 pins it. Placement: the *top edge of the loading
+ * region*, not of the panel — while CommitPanel has no snapshot it renders the
+ * skeleton tree (Skeleton.tsx wiring in CommitPanel), and 5.10 pairs the bar
+ * with that skeleton, so it rides the top of `.ag-commit-tree-wrap`-equivalent
+ * area. `position: relative` on the host plus absolute here means the bar is
+ * out of flow: removing it on data arrival cannot shift any sibling.
+ */
+.ag-loading-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  /* Named so the fill's border-radius reads the same spec number from one
+     place; tokens.css is outside this task's ownership, so it lives here. */
+  --ag-loading-bar-h: 2px; /* DESIGN.md 5.10 「顶部 2px 进度条」 */
+  height: var(--ag-loading-bar-h);
+  overflow: hidden;
+}
+/*
+ * Indeterminate sweep: the engine's `repo_refresh` resolves once with a whole
+ * Snapshot and no ShellEvent carries scan progress (verified against
+ * api/commands.ts `repoRefresh` and the appStore `refreshActive` await), so a
+ * determinate fill would display progress that does not exist. The fill is
+ * 1/3 of the track and travels one full track width per cycle: translating by
+ * 300% moves a 33.3%-wide box by exactly 300% × (1/3 · track) = one track
+ * width, exiting right as it re-enters left. Transform-only keyframes — no
+ * width/left animation — keep it off the layout path (idle-RSS/first-paint
+ * budget, DESIGN.md 3).
+ */
+.ag-loading-bar-fill {
+  width: 33.333%;
+  height: 100%;
+  border-radius: var(--ag-loading-bar-h);
+  /* Fill role (tokens.css): a solid accent mark AntD would paint as colorPrimary,
+     not a color-mix wash — the seed is the hue base only, and in the dark-HC mode
+     it is the light step chosen for text, which would flash against the track. */
+  background: var(--ag-accent-fill);
+  animation: ag-loading-sweep 1.5s ease-in-out infinite;
+}
+
+@keyframes ag-loading-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(200%);
+  }
+}
+
+/* The sweep is a progress *metaphor*, not content: with motion reduced it
+   would loop invisibly to those users; hold the fill statically centred so the
+   "waiting" signal (colour + track) survives without animation. */
+@media (prefers-reduced-motion: reduce) {
+  .ag-loading-bar-fill {
+    animation: none;
+    transform: translateX(100%);
+  }
+}

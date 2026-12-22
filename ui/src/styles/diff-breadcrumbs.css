@@ -1,0 +1,68 @@
+/* Diff header path breadcrumb (DESIGN.md 2.5 / D75 缺口一), rendered in the
+   context bar when settings.showBreadcrumbs is on. The static path span it
+   replaces keeps .ag-diff-path (own file), so the bar's height, gap and type
+   are unchanged by the switch — this file only adds the segment grammar.
+   No new sizes and no literal colors: every value is an existing token or a
+   pattern copied from the bar's own sibling control (.ag-diff-baseline-btn,
+   in app.css), per the repo's css-ownership rules. */
+
+/* The flex host replacing the one static span: takes the same flexible slot,
+   clips as a whole, and lets middle segments shrink first (the count-level
+   fold in components/diff/breadcrumbs.ts already bounds how many exist). */
+.ag-diff-crumbbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  min-width: 0;
+}
+
+/* One folder/file crumb. Same control grammar as the baseline button one slot
+   over: transparent until hovered, --ag-hover-bg feedback, radius token, and
+   the shared focus-visible outline idiom. `font: inherit` because <button>
+   resets it — the bar must read as ONE line of 12px metadata, not as mixed
+   chrome. Shrinkable so narrow widths ellipsize directories, never the bar. */
+.ag-diff-crumb {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: var(--ag-space-1);
+  max-width: min(20vw, var(--ag-branch-col-w));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+  padding: 0 var(--ag-space-1);
+  border: 0;
+  border-radius: var(--ag-radius);
+  background: transparent;
+  color: var(--ag-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.ag-diff-crumb:hover {
+  background: var(--ag-hover-bg);
+}
+.ag-diff-crumb:focus-visible {
+  outline: var(--ag-focus-width) solid var(--ag-focus-ring);
+  outline-offset: 1px;
+}
+/* The file itself is the anchor the reader checks: it keeps the stronger
+   chrome text (same role token as the StatusBar breadcrumb's current entry)
+   and yields its hover feedback to that claim. */
+.ag-diff-crumb.is-current {
+  color: var(--ag-chrome-text-strong);
+}
+
+/* Decorative `/` between crumbs — the StatusBar separator voice (dimmed,
+   non-interactive), stated here rather than reusing the status-bar classes so
+   neither surface's restyling can bleed into the other. */
+.ag-diff-crumb-sep {
+  flex: none;
+  color: var(--ag-text-secondary);
+}
+
+/* The middle-collapse marker: same voice as the separator, never a button,
+   because the run it hides has no single honest reveal target. */
+.ag-diff-crumb-fold {
+  flex: none;
+  color: var(--ag-text-secondary);
+}

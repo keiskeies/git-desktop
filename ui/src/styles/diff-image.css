@@ -1,0 +1,134 @@
+/*
+ * Image diff viewer (imagediff plan S3/S4, components/diff/ImageDiffView.tsx).
+ *
+ * Its own file for the same reason diff-conflict.css has its own: these rules
+ * describe a canvas, not a text row, and folding them into app.css's diff
+ * section would mix two unrelated layout models. Every value below is either a
+ * theme token or a derivation of one, in the style diff-conflict.css's own
+ * header establishes; the only raw lengths are inside a calc() whose base is stated.
+ */
+
+/* Column: toolbar on top, canvas fills the rest (mirrors .ag-diff-content's
+   flex column in app.css so the notice/loading siblings stay unchanged). */
+.ag-image-diff {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* One row of mode + zoom, closed off from the canvas by a hairline like the
+   conflict header row does (diff-conflict.css); 2×space tokens of padding. */
+.ag-image-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-3);
+  padding: var(--ag-space-2) var(--ag-space-3);
+  border-bottom: 1px solid var(--ag-border); /* 1px = the hairline every app.css rule uses */
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-secondary);
+}
+
+/* Zoom group hugs the right end: margin-left:auto is the same trick
+   .ag-diff-toolbar's trailing groups use in app.css. */
+.ag-image-zoom {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+}
+
+/* 160px track = 40 × --ag-space-1(4px): wide enough that one 5%-step of the
+   zoom slider is a ≥ 4px handle travel at the default bound (range 100..200). */
+.ag-image-zoom-slider {
+  width: calc(var(--ag-space-1) * 40);
+  /* antd sliders carry large default margins; drop to the inline gap model. */
+  margin: 0 var(--ag-space-1);
+}
+
+/* Up to "1000%" = five mono glyphs at 0.6em ≈ 3em; fixed width stops the
+   toolbar reflowing when the readout digit count changes. */
+.ag-image-zoom-value {
+  font-family: var(--ag-font-mono);
+  min-width: calc(var(--ag-font-size-gutter) * 3);
+  text-align: right;
+}
+
+/* Side-by-side panes: one row, each pane shrinks to its half (min-width:0 is
+   the flex idiom app.css uses for every two-column split). */
+.ag-image-side {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: var(--ag-space-2);
+  padding: var(--ag-space-2);
+}
+
+/* Wipe/fade stage: the single canvas plus its 0..100 handle below it. */
+.ag-image-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-2);
+  padding: var(--ag-space-2);
+  overflow: auto; /* only scroller when zoom exceeds the 1:1 bound is impossible;
+                     kept as the safety rail, and the vertical scroller always. */
+}
+
+.ag-image-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-1);
+}
+
+/* Header-declared metadata line (format · W×H · bytes): gutter-size mono so
+   digits align across panes, secondary ink because it annotates, never leads. */
+.ag-image-caption {
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-secondary);
+}
+
+/* The engine's refusal measurement under the refusal sentence. Same mono +
+   gutter size as the caption because it is the same kind of thing — numbers the
+   engine measured, not prose — and the shared treatment is what separates it
+   from the translated line above it without another colour in the palette. */
+.ag-image-error-detail {
+  margin-top: var(--ag-space-1);
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-secondary);
+  /* Paths are long and unbreakable by space; without this the card grows past
+     the pane instead of wrapping the way the sentence above it does. */
+  overflow-wrap: anywhere;
+}
+
+/* The zoom box: its inline style width IS the zoom (100% = fit-to-width), so
+   the img scales off one number in both panes and the wipe/fade stack. */
+.ag-image-stack {
+  position: relative;
+  align-self: flex-start; /* pane is a column; never stretch past the set width */
+}
+
+.ag-image-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--ag-border); /* frames transparent PNGs against the panel */
+}
+
+/* Wipe/fade overlay: the base image sits exactly over the worktree one; the
+   component drives clip-path/opacity inline, position comes from here. */
+.ag-image-img.is-top {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+
+/* The wipe/fade handle spans the canvas width, not the toolbar-short width. */
+.ag-image-slider {
+  margin: 0 var(--ag-space-3); /* matches the caption's own inset from the edge */
+}

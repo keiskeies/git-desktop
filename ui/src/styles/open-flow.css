@@ -1,0 +1,78 @@
+/*
+ * Opening repositories: folder drop, upward `.git` discovery and the
+ * multi-repository chooser (DESIGN.md 2.13.4). Separate from app.css because the
+ * flow is shell-level but has its own surfaces (drop veil, chooser list). Values
+ * come from ./theme/tokens.css only (5.9).
+ */
+
+/* Invalid-path error card as a centered overlay (2.13.4 「无效路径给出错误卡
+   片」). Overlay rather than inline because the flow's entry points — a drop,
+   a CLI open, a folder pick — have no host surface of their own, and the card
+   must also stand over the open dialog when the typed path was the failure.
+   The z-index sits above AntD's dialog layer (its default 1000: the dialog
+   stays open beneath the card, see OpenRepoDialog) and below the shell's
+   context menu (app.css `.ag-menu`, 1200 — a right-click still covers this
+   card exactly like it covers a dialog). */
+.ag-open-card-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--ag-z-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--ag-space-4);
+  background: var(--ag-overlay-bg);
+}
+
+/* The frost (DESIGN.md 5.9 透明度行, 2.13.5): a flat dim over a live window reads
+   as a rendering fault at a glance, while a dim that blurs what it covers reads as
+   an intentional wait — which is what this layer is. Only the blur is added, never
+   more alpha: 5.9's contrast argument for --ag-overlay-bg holds at its current
+   value. Under prefers-reduced-transparency the token is 0px, so the frost
+   withdraws by itself and this stays a plain scrim. */
+@media (prefers-reduced-transparency: no-preference) {
+  .ag-open-card-layer {
+    backdrop-filter: blur(var(--ag-scrim-blur));
+    -webkit-backdrop-filter: blur(var(--ag-scrim-blur));
+  }
+}
+
+/* The chooser list (2.13.4 「列出选择」). Height and radius take the menu
+   tokens because the list *is* a menu-scale surface: `--ag-menu-max-h` is the
+   same 560 px budget the locator's MAX_CANDIDATES comment measured the scroll
+   against, so the cap and the viewport agree by construction. */
+.ag-chooser-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-1);
+  max-height: var(--ag-menu-max-h);
+  overflow-y: auto;
+  padding: var(--ag-space-1);
+  border-radius: var(--ag-menu-radius);
+}
+.ag-chooser-list:focus-visible {
+  outline: var(--ag-focus-width) solid var(--ag-focus-ring);
+}
+.ag-chooser-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: var(--ag-space-2);
+  border-radius: var(--ag-radius);
+  cursor: pointer;
+}
+.ag-chooser-row.is-highlighted {
+  background: var(--ag-selected-bg);
+}
+/* Mono like `.ag-open-error-path` (app.css): the row content is a path the
+   user distinguishes character by character. */
+.ag-chooser-relpath {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-code);
+  color: var(--ag-text-primary);
+}
+

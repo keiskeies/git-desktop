@@ -1,0 +1,64 @@
+[package]
+name = "ai-git-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "ai-git desktop client (Tauri shell)"
+
+[[bin]]
+name = "ai-git-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+git-core = { path = "../core" }
+tauri = { version = "2.13", features = [] }
+# `tauri-plugin-store` is deliberately absent (DESIGN.md D193): nothing read or wrote
+# it. The settings that plugin was nominally here for go through this app's own
+# `settings_save` command, which is the single writer of `settings.json` — see
+# `settingsSave` in `ui/src/api/commands.ts` and DESIGN.md 4.10.
+tauri-plugin-window-state = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+# The application's own update lane (DESIGN.md 4.11 「更新与集成」, Q8/D86). Only
+# the three steps that must not be re-implemented live in the plugin: fetching the
+# manifest, verifying the minisign signature and running the installer. Whether to
+# ask, which candidate to show and when to stop asking stay in
+# `git_core::domain::appupdate`, and the plugin is registered only when this build
+# was given a signing key (see `src/update.rs`), so a development build links the
+# code but has no network path.
+tauri-plugin-updater = "2"
+# OS clipboard for the text-field edit menu (DESIGN.md 2.12.1 Paste). The web
+# platform cannot provide Paste in the shipped engine (Chromium 158 reports
+# queryCommandSupported('paste') === false and clipboard-read is a permission
+# prompt), so the two read commands in src/clipboard.rs go native.
+arboard = "3"
+# The one primitive the git lanes need to answer an IPC call with: a
+# single-value rendezvous whose `Sender::send` works from a plain OS thread
+# (see `src/blocking.rs`). Tauri's `async_runtime` re-exports
+# `Mutex`/`RwLock`/`mpsc`/`JoinHandle` but not `oneshot`, so the shell names
+# tokio directly for this. The layering rule it does not break: `core/` still
+# has no tokio dependency, which is what keeps the engine testable without a
+# runtime — the runtime belongs to the shell, and so does naming it. `sync` is
+# the only feature requested, and the version unifies with the tokio tauri
+# already builds, so this adds no second copy.
+tokio = { version = "1", features = ["sync"] }
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+# Diagnostic log sink (DESIGN.md 4.12.8). `env-filter` is the only feature this
+# app names; the defaults stay on because `tracing-subscriber`'s default set
+# includes `fmt`+`ansi` (not used, but harmless) and, more importantly,
+# `tracing-log` — the bridge that lets git2/gix write to `log` and still land in
+# the same file. Turning defaults off would silently drop every library line.
+tracing-subscriber.workspace = true
+specta.workspace = true
+tauri-specta = { version = "=2.0.0-rc.29", features = ["typescript"] }
+specta-typescript = "0.0.15"

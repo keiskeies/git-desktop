@@ -1,0 +1,82 @@
+/**
+ * Hover accelerator 「暂存这些行」 on a worktree diff (DESIGN.md 2.9.1, brief DD-3).
+ *
+ * The chip's `top`/`height` are inline styles on purpose: they are the measured
+ * box of the anchor row, not design values. Everything that IS a design value
+ * comes from tokens, `z-index` included — the content-layer stack now lives in
+ * `--ag-z-row/-sticky/-blame/-hover/-handle` and the shell layer above it in
+ * `--ag-z-overlay/-popup`, so the ordering this file depends on is named rather
+ * than implied by four numbers spread over three stylesheets.
+ * `hunk-check-layout.test.ts` reads the two names this chip competes in and
+ * fails if the chip ever stops out-painting the blame gutter.
+ * No animation: the project has no motion-duration token (tokens.css has
+ * no --ag-duration/--ag-ease), and DESIGN 3.x prefers a static chip over an
+ * untokened easing invented here.
+ */
+
+.ag-hover-stage {
+  position: absolute;
+  /* Sits one above `.ag-blame-cell`, the highest-painting element in the same
+     stacking context: `.ag-diff-content` is position:relative with z-index
+     auto (app.css), so it does NOT create one and everything positioned here
+     competes in the context of the nearest ancestor that does. The competitors
+     that actually paint here are the sticky diff cells: `.ag-blame-cell`
+     (`--ag-z-blame`, the tallest — this chip must clear it or vanish behind the
+     blame gutter when blame is on) and the sticky `.ag-gutter`/`.ag-marker`
+     cells (`--ag-z-sticky`, app.css). `.ag-band` is `--ag-z-row` but
+     position:relative, which makes each band cell its own stacking context: its
+     interior — the hunk-include checkbox — paints as one unit at that level and
+     cannot escape here.
+     Rules that do NOT compete: `.ag-menu`/`.ag-undo-toast` are position:fixed at
+     `--ag-z-popup` in a different subtree; `.ag-3way-head` is sticky but
+     lives inside the three-way dialog, not this panel. The chip is a sibling
+     of the scrolling `.ag-diff-view` inside `.ag-diff-content`, and the sticky
+     cells above are descendants of that scroller — the values stay comparable
+     only because none of the intermediate boxes creates a stacking context,
+     so anything added between them must keep z-index auto. Cite rule names,
+     never line numbers — line numbers rot (this comment cited three and all
+     three were wrong). */
+  z-index: var(--ag-z-hover);
+  right: calc(var(--ag-scrollbar-w) + var(--ag-space-2));
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  max-width: calc(100% - var(--ag-space-4));
+  padding: 0 var(--ag-space-2);
+  /* Text/icon role: a 1px outline is a thin mark, not a fill, so it takes the
+     step that clears the strictest per-mode floor instead of the hue seed. */
+  border: 1px solid var(--ag-accent-text);
+  border-radius: var(--ag-menu-radius);
+  /* Elevated surface, not the diff background: the chip floats over code rows
+     and must read as a button even on an added/deleted line. */
+  background: var(--ag-elevated-bg);
+  color: var(--ag-text-primary);
+  box-shadow: var(--ag-shadow-card);
+  font-family: var(--ag-font-ui);
+  font-size: var(--ag-font-size);
+  line-height: var(--ag-leading-tight);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ag-hover-stage:hover {
+  background: var(--ag-selected-bg);
+  color: var(--ag-selected-text);
+}
+
+.ag-hover-stage:focus-visible {
+  outline: var(--ag-focus-width) solid var(--ag-focus-ring);
+  outline-offset: var(--ag-space-1);
+}
+
+/* The count is the payload of the click ("how many lines this stages"), so it
+   gets the pill treatment the rest of the chrome uses for a number badge. */
+.ag-hover-stage-count {
+  min-width: var(--ag-check-size);
+  padding: 0 var(--ag-space-1);
+  border-radius: var(--ag-card-radius);
+  background: var(--ag-pill-bg);
+  color: var(--ag-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}

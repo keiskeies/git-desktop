@@ -1,0 +1,25 @@
+/*
+ * Syntax token colors for the diff viewer (DESIGN.md D234).
+ *
+ * syntaxHighlight.ts maps every highlight.js scope it keeps to exactly one of
+ * these fourteen ag-syn-* classes (it emits class names as data, never as CSS
+ * literals, so check-styles cannot cross-check them; this file is the single
+ * producer and tokens.css the single colour source). Decorations only: color
+ * never competes with the word-change marks, which keep their own background
+ * and paint the token color inside them.
+ */
+
+.ag-syn-keyword { color: var(--ag-syn-keyword); }
+.ag-syn-type { color: var(--ag-syn-type); }
+.ag-syn-function { color: var(--ag-syn-function); }
+.ag-syn-params { color: var(--ag-syn-params); }
+.ag-syn-literal { color: var(--ag-syn-literal); }
+.ag-syn-string { color: var(--ag-syn-string); }
+.ag-syn-number { color: var(--ag-syn-number); }
+.ag-syn-symbol { color: var(--ag-syn-symbol); }
+.ag-syn-comment { color: var(--ag-syn-comment); font-style: italic; }
+.ag-syn-meta { color: var(--ag-syn-meta); }
+.ag-syn-tag { color: var(--ag-syn-tag); }
+.ag-syn-attr { color: var(--ag-syn-attr); }
+.ag-syn-variable { color: var(--ag-syn-variable); }
+.ag-syn-operator { color: var(--ag-syn-operator); }

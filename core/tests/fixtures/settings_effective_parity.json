@@ -1,0 +1,392 @@
+{
+  "$comment": [
+    "Cross-language parity contract for per-repository settings resolution",
+    "(DESIGN.md 2.13.1 作用域). One document, two readers:",
+    "`Settings::effective` in core/src/settings.rs and the `effectiveAppearance` /",
+    "`effectiveGit` / `effectiveDiff` trio in ui/src/lib/settingsScope.ts. The two",
+    "implementations are deliberately independent -- Rust mutates clones field by",
+    "field, TypeScript merges objects -- so only a shared answer table catches one",
+    "side growing a slot, dropping one, or clamping differently. That drift class",
+    "is invisible to every type check: the TS mirror is hand-written by contract,",
+    "not generated, and the engine never calls `effective` itself (the authority",
+    "split is documented on `Settings::effective`).",
+    "",
+    "Shape: `global` is a partial settings document in WIRE spelling (camelCase",
+    "fields, snake_case enum values) so each reader fills the rest from its OWN",
+    "defaults -- which is the point of `global` deliberately disagreeing with those",
+    "defaults in most fields. A mirror that merged a partial diff block over",
+    "`defaults` instead of over the resolved global block would answer the default,",
+    "not the global value, and every `partial-*` case below fails.",
+    "",
+    "`repositories` holds real `RepositoryOverrides` records: a key that is ABSENT",
+    "means 'answer from global', a key present with the global value is still an",
+    "override (2.13.1 已覆盖 = presence, not difference), and `trusted` is not a",
+    "preference slot at all (2.13.2 has its own row).",
+    "",
+    "Values here are test data, not production constants: they are chosen to sit on",
+    "or over named boundaries (the zoom and context-lines ranges, an empty list",
+    "versus an absent one) and each case states which boundary it falsifies. No",
+    "number in this file is read by shipping code.",
+    "",
+    "Adding a case: give it an `id`, a `repository` (JSON null means 'no active",
+    "repository', the other reader's `null` argument) and a COMPLETE `expect` -- all",
+    "nineteen values the merge can change. A partial `expect` is a fixture bug, and",
+    "both readers compare the whole projection.",
+    "",
+    "The two Update Project booleans are global `true` on purpose even though both",
+    "default to `false` (D48 keeps the shipping default off; these are test values,",
+    "not constants). A global that equals the default cannot tell 'answered the",
+    "global' from 'answered the default', and booleans have a second failure the",
+    "string and numeric slots never hit: a mirror written as `if (override.x)`",
+    "silently drops the present-but-false override, which is a *choice* -- 'do not",
+    "stash for this repository' -- being read as 'no choice made'. So `all-slots",
+    "flips both to false` and `update-stash-off` flips one alone: the first proves",
+    "false is an answer, the second proves the sibling still answers global."
+  ],
+  "schemaVersion": 1,
+  "global": {
+    "appearance": {
+      "theme": "light",
+      "uiScale": 1.0
+    },
+    "git": {
+      "updateStrategy": "merge",
+      "pushAutoUpdate": false,
+      "updateStashChanges": true,
+      "updateCleanDeleted": true,
+      "protectedBranches": ["main", "release/*"]
+    },
+    "diff": {
+      "viewMode": "unified",
+      "whitespace": "trim_whitespaces",
+      "highlight": "characters",
+      "contextLines": 5,
+      "showWhitespaces": true,
+      "showLineNumbers": false,
+      "showIndentGuides": true,
+      "softWrap": true,
+      "alignChanges": false,
+      "showBreadcrumbs": false,
+      "collapseUnchanged": true,
+      "syntaxHighlighting": false
+    }
+  },
+  "repositories": {
+    "C:/repo/all-slots": {
+      "theme": "dark",
+      "uiScale": 1.25,
+      "updateStrategy": "rebase",
+      "pushAutoUpdate": true,
+      "updateStashChanges": false,
+      "updateCleanDeleted": false,
+      "protectedBranches": ["trunk"],
+      "diff": {
+        "viewMode": "side",
+        "whitespace": "ignore_whitespaces_and_empty_lines",
+        "highlight": "split_changes",
+        "contextLines": 9,
+        "showWhitespaces": false,
+        "showLineNumbers": true,
+        "showIndentGuides": false,
+        "softWrap": true,
+        "alignChanges": true,
+        "showBreadcrumbs": true,
+        "collapseUnchanged": false,
+        "syntaxHighlighting": true
+      }
+    },
+    "C:/repo/update-stash-off": {
+      "updateStashChanges": false
+    },
+    "C:/repo/partial-diff": {
+      "diff": {
+        "viewMode": "side",
+        "contextLines": 9
+      }
+    },
+    "C:/repo/empty-protected": {
+      "protectedBranches": []
+    },
+    "C:/repo/clamp-high": {
+      "uiScale": 4.0,
+      "diff": {
+        "contextLines": 99
+      }
+    },
+    "C:/repo/clamp-low": {
+      "uiScale": 0.2,
+      "diff": {
+        "contextLines": 0
+      }
+    },
+    "C:/repo/same-as-global": {
+      "theme": "light",
+      "updateStrategy": "merge"
+    },
+    "C:/repo/trusted-only": {
+      "trusted": true
+    }
+  },
+  "cases": [
+    {
+      "id": "no-active-repository",
+      "why": "The no-repository argument is not a scope: the global document answers every slot.",
+      "repository": null,
+      "expect": {
+        "theme": "light",
+        "uiScale": 1.0,
+        "updateStrategy": "merge",
+        "pushAutoUpdate": false,
+        "updateStashChanges": true,
+        "updateCleanDeleted": true,
+        "protectedBranches": ["main", "release/*"],
+        "viewMode": "unified",
+        "whitespace": "trim_whitespaces",
+        "highlight": "characters",
+        "contextLines": 5,
+        "showWhitespaces": true,
+        "showLineNumbers": false,
+        "showIndentGuides": true,
+        "softWrap": true,
+        "alignChanges": false,
+        "showBreadcrumbs": false,
+        "collapseUnchanged": true,
+        "syntaxHighlighting": false
+      }
+    },
+    {
+      "id": "repository-without-a-record",
+      "why": "An opened repository the document carries no record for is the global document, not an empty override.",
+      "repository": "C:/repo/never-overridden",
+      "expect": {
+        "theme": "light",
+        "uiScale": 1.0,
+        "updateStrategy": "merge",
+        "pushAutoUpdate": false,
+        "updateStashChanges": true,
+        "updateCleanDeleted": true,
+        "protectedBranches": ["main", "release/*"],
+        "viewMode": "unified",
+        "whitespace": "trim_whitespaces",
+        "highlight": "characters",
+        "contextLines": 5,
+        "showWhitespaces": true,
+        "showLineNumbers": false,
+        "showIndentGuides": true,
+        "softWrap": true,
+        "alignChanges": false,
+        "showBreadcrumbs": false,
+        "collapseUnchanged": true,
+        "syntaxHighlighting": false
+      }
+    },
+    {
+      "id": "every-slot-overridden",
+      "why": "A record that fills all six slots wins in all of them, including the ones a reader historically forgot.",
+      "repository": "C:/repo/all-slots",
+      "expect": {
+        "theme": "dark",
+        "uiScale": 1.25,
+        "updateStrategy": "rebase",
+        "pushAutoUpdate": true,
+        "updateStashChanges": false,
+        "updateCleanDeleted": false,
+        "protectedBranches": ["trunk"],
+        "viewMode": "side",
+        "whitespace": "ignore_whitespaces_and_empty_lines",
+        "highlight": "split_changes",
+        "contextLines": 9,
+        "showWhitespaces": false,
+        "showLineNumbers": true,
+        "showIndentGuides": false,
+        "softWrap": true,
+        "alignChanges": true,
+        "showBreadcrumbs": true,
+        "collapseUnchanged": false,
+        "syntaxHighlighting": true
+      }
+    },
+    {
+      "id": "update-stash-off-is-a-choice",
+      "why": "A present `updateStashChanges: false` is the repository refusing the stash half of the update, so it answers false while its untouched sibling still answers the global true. A mirror that tests truthiness instead of presence reads this record as 'no choice' and stashes anyway -- the one merge bug the string slots cannot expose.",
+      "repository": "C:/repo/update-stash-off",
+      "expect": {
+        "theme": "light",
+        "uiScale": 1.0,
+        "updateStrategy": "merge",
+        "pushAutoUpdate": false,
+        "updateStashChanges": false,
+        "updateCleanDeleted": true,
+        "protectedBranches": ["main", "release/*"],
+        "viewMode": "unified",
+        "whitespace": "trim_whitespaces",
+        "highlight": "characters",
+        "contextLines": 5,
+        "showWhitespaces": true,
+        "showLineNumbers": false,
+        "showIndentGuides": true,
+        "softWrap": true,
+        "alignChanges": false,
+        "showBreadcrumbs": false,
+        "collapseUnchanged": true,
+        "syntaxHighlighting": false
+      }
+    },
+    {
+      "id": "partial-diff-block-keeps-the-global-block",
+      "why": "A diff override replaces only the keys it carries; the rest answer the RESOLVED GLOBAL block. This is the case that fails if a reader merges the partial over defaults.",
+      "repository": "C:/repo/partial-diff",
+      "expect": {
+        "theme": "light",
+        "uiScale": 1.0,
+        "updateStrategy": "merge",
+        "pushAutoUpdate": false,
+        "updateStashChanges": true,
+        "updateCleanDeleted": true,
+        "protectedBranches": ["main", "release/*"],
+        "viewMode": "side",
+        "whitespace": "trim_whitespaces",
+        "highlight": "characters",
+        "contextLines": 9,
+        "showWhitespaces": true,
+        "showLineNumbers": false,
+        "showIndentGuides": true,
+        "softWrap": true,
+        "alignChanges": false,
+        "showBreadcrumbs": false,
+        "collapseUnchanged": true,
+        "syntaxHighlighting": false
+      }
+    },
+    {
+      "id": "empty-protected-list-is-a-choice",
+      "why": "`protectedBranches: []` is present, so it answers empty; falling back to the global list would silently re-protect branches the user just released (the rule `repository_protected_branches` documents).",
+      "repository": "C:/repo/empty-protected",
+      "expect": {
+        "theme": "light",
+        "uiScale": 1.0,
+        "updateStrategy": "merge",
+        "pushAutoUpdate": false,
+        "updateStashChanges": true,
+        "updateCleanDeleted": true,
+        "protectedBranches": [],
+        "viewMode": "unified",
+        "whitespace": "trim_whitespaces",
+        "highlight": "characters",
+        "contextLines": 5,
+        "showWhitespaces": true,
+        "showLineNumbers": false,
+        "showIndentGuides": true,
+        "softWrap": true,
+        "alignChanges": false,
+        "showBreadcrumbs": false,
+        "collapseUnchanged": true,
+        "syntaxHighlighting": false
+      }
+    },
+    {
+      "id": "out-of-range-high",
+      "why": "Above both ranges: the stored override is corrected to the zoom ceiling and the context-lines ceiling, so neither reader can render a value the other would have fixed. Rust clamps on load, TypeScript clamps at read; the answers must still agree.",
+      "repository": "C:/repo/clamp-high",
+      "expect": {
+        "theme": "light",
+        "uiScale": 2.0,
+        "updateStrategy": "merge",
+        "pushAutoUpdate": false,
+        "updateStashChanges": true,
+        "updateCleanDeleted": true,
+        "protectedBranches": ["main", "release/*"],
+        "viewMode": "unified",
+        "whitespace": "trim_whitespaces",
+        "highlight": "characters",
+        "contextLines": 20,
+        "showWhitespaces": true,
+        "showLineNumbers": false,
+        "showIndentGuides": true,
+        "softWrap": true,
+        "alignChanges": false,
+        "showBreadcrumbs": false,
+        "collapseUnchanged": true,
+        "syntaxHighlighting": false
+      }
+    },
+    {
+      "id": "out-of-range-low",
+      "why": "Below both ranges, and context lines has a zero that would render a diff with no surrounding context at all: the floor is the answer.",
+      "repository": "C:/repo/clamp-low",
+      "expect": {
+        "theme": "light",
+        "uiScale": 0.8,
+        "updateStrategy": "merge",
+        "pushAutoUpdate": false,
+        "updateStashChanges": true,
+        "updateCleanDeleted": true,
+        "protectedBranches": ["main", "release/*"],
+        "viewMode": "unified",
+        "whitespace": "trim_whitespaces",
+        "highlight": "characters",
+        "contextLines": 1,
+        "showWhitespaces": true,
+        "showLineNumbers": false,
+        "showIndentGuides": true,
+        "softWrap": true,
+        "alignChanges": false,
+        "showBreadcrumbs": false,
+        "collapseUnchanged": true,
+        "syntaxHighlighting": false
+      }
+    },
+    {
+      "id": "override-equal-to-global-still-resolves",
+      "why": "Presence is the rule: an override that happens to match the global value answers the same value, and the identity fast path must not turn it into 'absent'.",
+      "repository": "C:/repo/same-as-global",
+      "expect": {
+        "theme": "light",
+        "uiScale": 1.0,
+        "updateStrategy": "merge",
+        "pushAutoUpdate": false,
+        "updateStashChanges": true,
+        "updateCleanDeleted": true,
+        "protectedBranches": ["main", "release/*"],
+        "viewMode": "unified",
+        "whitespace": "trim_whitespaces",
+        "highlight": "characters",
+        "contextLines": 5,
+        "showWhitespaces": true,
+        "showLineNumbers": false,
+        "showIndentGuides": true,
+        "softWrap": true,
+        "alignChanges": false,
+        "showBreadcrumbs": false,
+        "collapseUnchanged": true,
+        "syntaxHighlighting": false
+      }
+    },
+    {
+      "id": "trust-is-not-a-preference-override",
+      "why": "A record whose only key is `trusted` changes no preference: trust is a security decision with its own lane (2.13.2) and `RepositoryOverrides::is_empty` excludes it for the same reason.",
+      "repository": "C:/repo/trusted-only",
+      "expect": {
+        "theme": "light",
+        "uiScale": 1.0,
+        "updateStrategy": "merge",
+        "pushAutoUpdate": false,
+        "updateStashChanges": true,
+        "updateCleanDeleted": true,
+        "protectedBranches": ["main", "release/*"],
+        "viewMode": "unified",
+        "whitespace": "trim_whitespaces",
+        "highlight": "characters",
+        "contextLines": 5,
+        "showWhitespaces": true,
+        "showLineNumbers": false,
+        "showIndentGuides": true,
+        "softWrap": true,
+        "alignChanges": false,
+        "showBreadcrumbs": false,
+        "collapseUnchanged": true,
+        "syntaxHighlighting": false
+      }
+    }
+  ]
+}

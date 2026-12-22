@@ -1,0 +1,217 @@
+/*
+ * The guided tour (DESIGN.md 2.13.5 「界面导览」). Geometry lives in
+ * lib/tourSteps.ts and arrives as inline coordinates; this file owns only how the
+ * pieces look, and takes every size from theme/tokens.css so the tour follows
+ * density, font size, theme and contrast like the rest of the app.
+ *
+ * Three jobs, three names in the depth stack: `--ag-tour-scrim` is the dim, denser
+ * than `--ag-overlay-bg` because a tour has to read as an interruption rather than
+ * as a dialog that happens to be open; `--ag-scrim-blur` is the frost that makes a
+ * dimmed window read as *waiting* rather than broken; `--ag-shadow-float` is the
+ * card's lift, one step above the menus it covers, and `--ag-z-tour` is what
+ * covers them.
+ */
+
+/* The Welcome button that launches the tour. A text button wearing the card's own
+   hairline, so it reads as an offering rather than as a fifth primary action: the
+   tour is optional by design (2.13.2 「每一步可跳过」) and must not compete with
+   打开仓库 for the eye. */
+.ag-welcome-tour {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  color: var(--ag-text-secondary);
+}
+
+.ag-tour-root {
+  position: fixed;
+  inset: 0;
+  z-index: var(--ag-z-tour);
+}
+
+/*
+ * The dim comes as four rectangles around the hole rather than one layer with a
+ * cut-out, because `backdrop-filter` cannot be clipped to a hole: a single frosted
+ * layer would frost the target too, and the one thing the step is talking about
+ * would arrive smeared. Adjacent rectangles share the same backdrop, so no seam
+ * appears between them.
+ *
+ * Clicking the dim closes the tour — the behaviour every dialog in this app has,
+ * and 2.13.5 「关闭不是承诺」 means closing is always safe. The hole itself is left
+ * alone: the target stays clickable, so a step can be *done* rather than only
+ * read, which is the difference between a tour and a slideshow.
+ */
+.ag-tour-veil {
+  position: absolute;
+  background: var(--ag-tour-scrim);
+  backdrop-filter: blur(var(--ag-scrim-blur));
+  -webkit-backdrop-filter: blur(var(--ag-scrim-blur));
+  transition: opacity 120ms ease;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .ag-tour-veil {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/*
+ * The ring is the boundary claim: "this, precisely". It is drawn outside the
+ * anchor by --ag-tour-ring, which lib/tourSteps.ts reads to place the card, so the
+ * card cannot sit at a distance the paint does not agree with. Non-interactive:
+ * a ring that ate a click would break the target it frames.
+ */
+.ag-tour-ring {
+  position: absolute;
+  border: var(--ag-focus-width) solid var(--ag-accent-fill);
+  border-radius: calc(var(--ag-radius) + var(--ag-tour-ring));
+  box-shadow: 0 0 0 var(--ag-tour-ring) color-mix(in srgb, var(--ag-accent) 14%, transparent);
+  pointer-events: none;
+}
+
+/*
+ * The card. `--ag-shadow-float` is the elevation this surface was the reason for:
+ * it rises above the panels, the menus and the popups at once, so it needs the
+ * step above `--ag-shadow-menu` — and in dark, that token carries the hairline rim
+ * that makes elevation legible on a near-black background.
+ */
+.ag-tour-card {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  width: var(--ag-tour-card-w);
+  padding: var(--ag-space-4);
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  background: var(--ag-elevated-bg);
+  box-shadow: var(--ag-shadow-float);
+  outline: none;
+  transition: left 120ms ease, top 120ms ease;
+}
+
+/*
+ * The arrow is a corner of the card's own box rotated 45° and wearing two of its
+ * borders, so it joins the card without a seam — the trick every speech bubble in
+ * this app would want if it had one. It spans --ag-tour-gap, which the component
+ * computes as ring plus CARD_GAP; that is what keeps its point on the ring instead
+ * of on the element under it.
+ */
+.ag-tour-arrow {
+  position: absolute;
+  width: var(--ag-space-2);
+  height: var(--ag-space-2);
+  background: var(--ag-elevated-bg);
+  pointer-events: none;
+}
+
+.ag-tour-card[data-placement='bottom'] .ag-tour-arrow {
+  top: calc(0px - var(--ag-space-2) / 2);
+  left: calc(50% - var(--ag-space-2) / 2);
+  border-top: 1px solid var(--ag-border);
+  border-left: 1px solid var(--ag-border);
+  transform: rotate(45deg) translateY(var(--ag-tour-gap));
+}
+
+.ag-tour-card[data-placement='top'] .ag-tour-arrow {
+  bottom: calc(0px - var(--ag-space-2) / 2);
+  left: calc(50% - var(--ag-space-2) / 2);
+  border-right: 1px solid var(--ag-border);
+  border-bottom: 1px solid var(--ag-border);
+  transform: rotate(45deg) translateY(calc(0px - var(--ag-tour-gap)));
+}
+
+.ag-tour-card[data-placement='left'] .ag-tour-arrow {
+  right: calc(0px - var(--ag-space-2) / 2);
+  top: calc(50% - var(--ag-space-2) / 2);
+  border-top: 1px solid var(--ag-border);
+  border-right: 1px solid var(--ag-border);
+  transform: rotate(45deg) translateX(var(--ag-tour-gap));
+}
+
+.ag-tour-card[data-placement='right'] .ag-tour-arrow {
+  left: calc(0px - var(--ag-space-2) / 2);
+  top: calc(50% - var(--ag-space-2) / 2);
+  border-bottom: 1px solid var(--ag-border);
+  border-left: 1px solid var(--ag-border);
+  transform: rotate(45deg) translateX(calc(0px - var(--ag-tour-gap)));
+}
+
+/* Centred is the too-small-window case: no anchor, so nothing to point at. */
+.ag-tour-card[data-placement='center'] .ag-tour-arrow {
+  display: none;
+}
+
+.ag-tour-step {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-xs);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.ag-tour-title {
+  margin: var(--ag-space-2) 0 var(--ag-space-1);
+  color: var(--ag-text-primary);
+  font-size: var(--ag-font-size-lg);
+  font-weight: 600;
+  line-height: var(--ag-leading-tight);
+}
+
+.ag-tour-body {
+  margin: 0;
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size);
+  line-height: var(--ag-leading-ui);
+}
+
+/*
+ * Progress as dots rather than a bar: the count is six, and a bar implies a
+ * distance worth caring about. The current dot widens instead of only darkening so
+ * position survives a colour-blind or high-contrast look at it.
+ */
+.ag-tour-dots {
+  display: flex;
+  gap: var(--ag-space-1);
+  align-items: center;
+  margin-top: var(--ag-space-3);
+}
+
+.ag-tour-dot {
+  width: var(--ag-space-1-2);
+  height: var(--ag-space-1-2);
+  border-radius: var(--ag-radius-circle);
+  background: var(--ag-border);
+  transition: width 120ms ease, background 120ms ease;
+}
+
+.ag-tour-dot.is-current {
+  width: var(--ag-space-3);
+  background: var(--ag-accent-fill);
+}
+
+/* 跳过 sits left, apart from the pair on the right, because it ends the tour
+   while those two continue it — grouping them would offer the same verb twice. */
+.ag-tour-actions {
+  display: flex;
+  gap: var(--ag-space-2);
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--ag-space-4);
+}
+
+.ag-tour-nav {
+  display: flex;
+  gap: var(--ag-space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-tour-veil,
+  .ag-tour-card,
+  .ag-tour-dot {
+    transition: none;
+  }
+}
+

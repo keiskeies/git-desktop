@@ -1,0 +1,236 @@
+/*
+ * Stash panel and dialogs (DESIGN.md 2.14.1). Kept apart from app.css because the
+ * 2.14.1 spec grows independently of the shell. Colour, spacing and row-height
+ * values come from ../theme/tokens.css only (5.9).
+ *
+ * The panel is one of the Git log window's single-pane tabs (GitLogWindow's
+ * SINGLE_PANE_TABS): full window width, docked at the bottom with a draggable
+ * height (--ag-gitlog-h / -min / -max, 340/220/600px). Width therefore is not the
+ * scarce axis — height is, at two or three visible rows in the default dock — so
+ * the row is a single 26px line (--ag-commit-row-h, the same rhythm as a log row; D240)
+ * and the columns that carry identity keep their width while the message
+ * ellipsizes: a truncated message is still readable from its start, whereas a
+ * hidden selector or timestamp is a wrong statement about which entry the row is.
+ */
+
+/* --- Pane --- */
+
+.ag-stash-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.ag-stash-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--ag-space-1) var(--ag-space-2);
+}
+
+/*
+ * Columns: the fixed ones are content-sized and the message takes the remainder.
+ * `minmax(0, 1fr)` rather than `1fr` so a 200-character stash message shrinks the
+ * track instead of pushing the timestamp and the actions out of the row — the
+ * grid would otherwise size `1fr` to its content's min-width.
+ */
+.ag-stash-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: var(--ag-space-2);
+  min-height: var(--ag-commit-row-h);
+  /* Half-step, floored at 2px so it holds under the compact density; see
+     `.ag-worktree-row` in app.css for why the inset cannot move the row. */
+  padding: var(--ag-space-1-2) var(--ag-space-1);
+  /* D211: 行线去掉，与提交列表同一读法（IDEA 无行线）；hover 与 is-selected
+     的底色仍把行分开。占位保留，下面那条规则只给高对比档把色请回。 */
+  border-bottom: 1px solid transparent;
+  cursor: pointer;
+}
+
+/* D211 的 HC 例外（D208 同法）：高对比档下这条线是骨架线。 */
+[data-contrast='high'] .ag-stash-row {
+  border-bottom-color: var(--ag-border);
+}
+
+.ag-stash-row:hover {
+  background: var(--ag-hover-bg);
+}
+
+.ag-stash-selector {
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-sm);
+  color: var(--ag-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-stash-message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-stash-branch {
+  color: var(--ag-ref-chip);
+  font-size: var(--ag-font-size-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* The branch answers "where did I park this", so it never outranks the message:
+     capped at the shell's chip budget (--ag-ref-chip-max-w) and ellipsized. */
+  max-width: var(--ag-ref-chip-max-w);
+}
+
+.ag-stash-time {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-xs);
+  white-space: nowrap;
+}
+
+.ag-stash-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  flex: none;
+}
+
+/* --- Entry viewer (double-click, 2.14.1 列表「双击看 diff」) --- *
+ * Same list shell and row height as the file-history and reflog dialogs so the
+ * three list modals read as one family; the column split differs because this one
+ * shows a status badge and a path rather than a hash and an author.
+ */
+
+.ag-stashview-modal .ag-stashview-list {
+  max-height: 440px;
+  overflow: auto;
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  background: var(--ag-panel-bg);
+}
+
+.ag-stashview-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--ag-space-2);
+  height: var(--ag-change-row-h);
+  padding: 0 var(--ag-space-2);
+  /* D211: 同 `.ag-stash-row`——这个列表的盒界由它自己的容器边框负责，行间不再
+     画线。占位保留。 */
+  border-bottom: 1px solid transparent;
+  cursor: pointer;
+  font-size: var(--ag-font-size-sm);
+}
+
+/* 末行仍然 none：容器自己有边框，末行的线会与它叠成双线。下面 HC 档请回的是
+   颜色，`border-bottom: none` 请的是样式，两者不冲突——这条规则就此成为
+   基础档的自然空操作，但高对比档仍靠它挡住末行双线。 */
+.ag-stashview-row:last-child {
+  border-bottom: none;
+}
+
+/* D211 的 HC 例外（D208 同法）：只补颜色，样式留给上面那条 none。 */
+[data-contrast='high'] .ag-stashview-row {
+  border-bottom-color: var(--ag-border);
+}
+
+.ag-stashview-row:hover {
+  background: var(--ag-hover-bg);
+}
+
+.ag-stashview-row.is-selected {
+  background: var(--ag-selected-bg);
+}
+
+.ag-stashview-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* Middle-truncating a path would be the honest choice (the tail identifies the
+     file, the head identifies the module) but no browser does that in CSS; the
+     full path is in the row's tooltip. */
+  white-space: nowrap;
+}
+
+.ag-stashview-flag {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-xs);
+  white-space: nowrap;
+}
+
+.ag-stashview-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ag-space-2);
+}
+
+.ag-stashview-hint {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-sm);
+}
+
+/* --- Blocked apply (the engine's pre-check refusal) --- *
+ *
+ * The family frame is `.ag-checkout-blocked-list` (app.css) — same panel, border
+ * and rhythm — because the two lanes refuse the same problem and must read as one
+ * answer. What differs is the path cell: the checkout lane ellipsizes a path
+ * because its row also carries a per-path reason and the full path rides in the
+ * tooltip; here the path IS the actionable content (the user goes to the Files
+ * panel to rename or remove exactly it), so it breaks instead of truncating and
+ * it is selectable — `body` sets `user-select: none` (app.css) and a path you
+ * cannot copy into a terminal is a path you cannot act on.
+ *
+ * The scroll bound is the checkout lane's five-row window
+ * (`calc(var(--ag-change-row-h) * 5)`): the engine caps the wire list at
+ * `MAX_BLOCKED_PATHS` (100, domain/checkout.rs), the dialog's buttons must stay
+ * visible without scrolling inside a 520px modal, and the header count is the
+ * engine's true total, so a scrolled list never claims to be complete. Rows use
+ * `min-height` rather than the lane's fixed `height` because a broken path wraps
+ * to two lines and a fixed height would clip the tail — the part you type.
+ */
+.ag-stash-blocked-list {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--ag-change-row-h) * 5);
+  overflow: auto;
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  background: var(--ag-panel-bg);
+  padding: var(--ag-space-1) 0;
+}
+.ag-stash-blocked-row {
+  min-height: var(--ag-change-row-h);
+  /* Quarter-step, floored at 1px; same reasoning as `.ag-renamed-row` in app.css,
+     whose rows this list mirrors one-for-one. */
+  padding: var(--ag-space-1-4) var(--ag-space-2);
+  font-size: var(--ag-font-size-sm);
+}
+.ag-stash-blocked-path {
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-code);
+  color: var(--ag-text-primary);
+  word-break: break-all;
+  user-select: text;
+}
+.ag-stash-blocked-more {
+  padding: 0 var(--ag-space-2);
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Rename report (what 「改名」 actually moved) --- *
+ *
+ * Styled by the shared `.ag-renamed-*` block in app.css, which the checkout lane's
+ * refusal uses too: the pair is one product event that two refusals can report, and
+ * each dialog keeps only its own list frame. What stays lane-local is the *frame* —
+ * `.ag-stash-blocked-list` here — because the box, the scroll window and the rhythm
+ * belong to the refusal the user is reading, and before and after one click this
+ * dialog lists the same paths. A row that changes box or font between the two reads
+ * as two different facts rather than one event.
+ */
+

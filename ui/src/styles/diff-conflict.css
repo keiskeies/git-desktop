@@ -1,0 +1,271 @@
+/**
+ * Conflict-marker banner inside the diff view (DESIGN.md D52, the §2 gap scan).
+ *
+ * Sits between the diff context bar and `.ag-diff-content`, above the hunks.
+ * Every value below is a token or a copy of a measured sibling rule — no new
+ * numbers are invented here:
+ *
+ * - The background recipe and the icon colour are lifted from
+ *   `.ag-conflict-banner` / `.ag-conflict-icon` (app.css), the
+ *   workspace operation banner. Same "this is about conflicts" colour
+ *   language, so the two banners read as one family.
+ * - It is deliberately NOT `.ag-diff-notice` (app.css): that class is
+ *   the centered "cannot render this diff" card with `margin: auto`, and a
+ *   conflict file renders perfectly well — it is the CONTENT that is wrong.
+ *   The distinct `border-bottom: 1px solid var(--ag-status-conflict)` (both
+ *   sibling banners use `--ag-border` there) is what makes the two states
+ *   tell apart even in a greyscale screenshot, next to the text that carries
+ *   the whole message (DESIGN.md 4.8 colour-blind rule; the icon is
+ *   aria-hidden decoration, so colour never carries meaning alone).
+ * - 16px icon = `.ag-conflict-icon` font-size (app.css).
+ * - Region chips use `--ag-font-mono` because they quote line numbers of
+ *   code (mono is this project's "machine content" voice, cf. `.ag-diff-hash`
+ *   and every gutter in app.css), and `--ag-font-size-gutter` (12px) because
+ *   they are secondary metadata, the same size the diff gutters use.
+ */
+
+.ag-diff-conflict {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ag-space-2);
+  /* Horizontal padding mirrors the workspace banner's var(--ag-space-3)
+     (app.css `.ag-conflict-banner`). Vertical is var(--ag-space-2) instead of its 4px because
+     this banner is a multi-line block (title + chips + hint), not the
+     sibling's single-line 36px strip — a line of text flush against a
+     colored edge needs the standard small-block inset. */
+  padding: var(--ag-space-2) var(--ag-space-3);
+  border-bottom: 1px solid var(--ag-status-conflict);
+  background: color-mix(in srgb, var(--ag-status-conflict) 16%, var(--ag-panel-bg));
+  color: var(--ag-text-primary);
+}
+
+.ag-diff-conflict-icon {
+  color: var(--ag-status-conflict-text);
+  font-size: var(--ag-icon-size);
+}
+
+.ag-diff-conflict-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-1);
+  min-width: 0;
+}
+
+.ag-diff-conflict-regions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ag-space-1) var(--ag-space-2);
+}
+
+.ag-diff-conflict-region {
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-secondary);
+}
+
+.ag-diff-conflict-hint {
+  /* Secondary read at gutter size — same 12px second-tier text the diff
+     metadata uses (e.g. `.ag-diff-counter`, app.css), never smaller. */
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-secondary);
+}
+
+/**
+ * Batch conflict scan panel (登记项 ⑥, BatchScanDialog.tsx). Reuses the
+ * conflict family's colour language from above; every value is a token or a
+ * copy of a measured sibling. The honesty rule shapes the styling: a candidate
+ * is NEVER painted like an outcome (no green, no strikethrough, no "done"
+ * check) — candidates and skipped rows are separated by STRUCTURE (rows, tags,
+ * borders) and words, not by a status colour a colour-blind user cannot see.
+ */
+
+.ag-batch-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-2);
+}
+
+.ag-batch-seal {
+  /* Same "conflict family" tint as the diff banner directly above
+     (color-mix recipe copied from `.ag-diff-conflict`); `role="note"` plus
+     the sentence itself carry the meaning, the tint only says "same family". */
+  padding: var(--ag-space-2) var(--ag-space-3);
+  border: 1px solid var(--ag-status-conflict);
+  border-radius: var(--ag-radius);
+  background: color-mix(in srgb, var(--ag-status-conflict) 16%, var(--ag-panel-bg));
+  color: var(--ag-text-primary);
+}
+
+.ag-batch-summary {
+  font-size: var(--ag-font-size);
+  color: var(--ag-text-primary);
+}
+
+.ag-batch-meta {
+  /* Second-tier metadata: gutter-size secondary text, same tier as
+     `.ag-diff-conflict-hint`. */
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-secondary);
+}
+
+.ag-batch-audiences {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ag-space-1) var(--ag-space-3);
+}
+
+.ag-batch-files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  /* Bounded so the modal scrolls its body instead of growing forever; 40vh
+     copies the scroll-region bound `.ag-worktree-prune-list` uses
+     (app.css) — the house figure for "a list
+     inside a dialog you still want to see the buttons under". */
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.ag-batch-file {
+  border: 1px solid var(--ag-divider);
+  border-radius: var(--ag-card-radius);
+  padding: var(--ag-space-2);
+  background: var(--ag-panel-bg);
+}
+
+.ag-batch-file.is-unreadable {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ag-space-1) var(--ag-space-2);
+  align-items: baseline;
+  color: var(--ag-text-secondary);
+}
+
+.ag-batch-file-head {
+  display: flex;
+  gap: var(--ag-space-2);
+  align-items: baseline;
+  padding: 0 var(--ag-space-1) var(--ag-space-1);
+  border-bottom: 1px solid var(--ag-divider);
+}
+
+.ag-batch-file-path {
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-gutter);
+  /* Mono path: machine content, same voice as `.ag-diff-conflict-region`;
+     `min-width: 0` lets long paths ellipsize inside the flex row instead of
+     pushing the refusal text out (same trick as `.ag-diff-conflict-text`). */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-batch-rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ag-batch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ag-space-1) var(--ag-space-2);
+  align-items: center;
+  /* Row separator is a divider hairline, not a status colour: "candidate"
+     and "skipped" already differ by their tag text (a11y: never colour
+     alone). */
+  border-bottom: 1px solid var(--ag-divider);
+  padding: var(--ag-space-1) var(--ag-space-1);
+}
+
+.ag-batch-row:last-child {
+  border-bottom: none;
+}
+
+.ag-batch-row.is-skipped {
+  color: var(--ag-text-secondary);
+}
+
+.ag-batch-tag {
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-secondary);
+  white-space: nowrap;
+}
+
+.ag-batch-region {
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-secondary);
+  white-space: nowrap;
+}
+
+.ag-batch-class {
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-secondary);
+}
+
+.ag-batch-resolution {
+  /* The proposed action is the row's business text, so it rides primary —
+     but in plain weight: a candidate must not look bolder/more final than
+     the file path it belongs to. */
+  font-size: var(--ag-font-size);
+  color: var(--ag-text-primary);
+}
+
+.ag-batch-refusal,
+.ag-batch-reason {
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-secondary);
+}
+
+.ag-batch-preview-wrap {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-1);
+}
+
+.ag-batch-preview {
+  margin: 0;
+  /* Padding-left reserves the `<ol>` marker column so the line numbers the
+     browser paints stay inside the card (default marker position clips at
+     the border). */
+  padding: var(--ag-space-2) var(--ag-space-2) var(--ag-space-2) var(--ag-space-4);
+  border: 1px solid var(--ag-divider);
+  border-radius: var(--ag-radius);
+  background: var(--ag-elevated-bg);
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-code);
+  color: var(--ag-text-primary);
+  overflow-x: auto;
+  max-height: 40vh;
+}
+
+.ag-batch-preview-line {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.ag-batch-preview-note {
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-secondary);
+}
+
+.ag-batch-preview-damaged {
+  /* The damaged warning reuses the conflict tint because it warns about
+     conflict markers, and it is separated from the preview by its own box,
+     so a reader who cannot see the tint still reads the sentence. */
+  padding: var(--ag-space-1) var(--ag-space-2);
+  border: 1px solid var(--ag-status-conflict);
+  border-radius: var(--ag-radius);
+  background: color-mix(in srgb, var(--ag-status-conflict) 16%, var(--ag-panel-bg));
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-primary);
+}

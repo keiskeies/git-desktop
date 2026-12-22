@@ -1,0 +1,200 @@
+name: nightly
+
+# Nightly quality sweep: the measurements too slow or too noisy for the PR
+# gate (repeated bench + variance, slow property-test profile) plus the trend
+# regression gate and the UI E2E precondition probe. Split from ci.yml because
+# ci.yml triggers on every push/PR -- these runs are cheap only at nightly
+# cadence and their verdict rules (persistence across runs) contradict PR
+# semantics where every red is red.
+
+on:
+  schedule:
+    # "30 18 * * *" = 18:30 UTC daily, i.e. ~10:30 Pacific / 19:30 CET -- a
+    # window where the maintainer is awake for the first failure mail.
+    # Non-round minute on purpose: GitHub docs (events-that-trigger-workflows,
+    # schedule section) state scheduled runs "can be delayed during periods of
+    # high loads" and that "High load times include the start of every hour.
+    # ... To decrease the chance of delay, schedule your workflow to run at a
+    # different time of the hour." 18:30 is already off the hour; :30 is kept
+    # because nothing else in this repo contends and the docs give no finer
+    # guidance. Runners are UTC by default per the same page ("By default,
+    # scheduled workflows run in UTC").
+    #
+    # Actions schedules are BEST-EFFORT: the same docs page says queued jobs
+    # "may be dropped" under high load, schedules only run on the default
+    # branch, and GitHub disables a schedule after 60 days of repo inactivity.
+    # workflow_dispatch below is therefore the reliable path -- use it whenever
+    # a specific night's data matters; the schedule is the convenience net.
+    - cron: "30 18 * * *"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  # Repeated bench + variance + trend gate. ubuntu-22.04 (same machine class
+  # as ci.yml's bench/memory-budgets jobs -- the trend series is only
+  # comparable to the PR-gate numbers if the runner class matches).
+  bench-trend:
+    name: 'nightly bench x5 + trend gate (ubuntu-22.04, shared-runner noise handled by persist-3 rule)'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read   # checkout only; explicit so the scope never silently widens
+      actions: read    # gh run download with $GH_TOKEN reads other runs' artifacts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build bench
+        run: cargo build --release -p ai-git-bench
+      # Fetch prior nightly trend artifacts. docs.github.com store-and-share-
+      # data: downloading artifacts from a DIFFERENT workflow run needs a
+      # token plus a run identifier. The gh CLI is preinstalled on all
+      # GitHub-hosted runner images (that docs page's sibling, "Using GitHub
+      # CLI in workflows"), and `gh run download` WITHOUT a run id fetches
+      # matching artifacts from every run of the repo (docs.github.com how-to
+      # "Download workflow artifacts", gh tool tab: "run download -n ... for
+      # all runs of the repository"; -p/--pattern = glob on artifact names,
+      # cli.github.com/manual gh run download). Each hit
+      # lands in its own per-artifact directory under -D. Zero hits exits 0
+      # (first nights: no prior artifacts, empty dir). Pulling more nights
+      # than the gate needs is harmless: the SPIKE baseline reads the 5 runs
+      # before the current one by ts, the persist rule the 3 ending at it;
+      # retention 30d below bounds what a pull can fetch.
+      # No actions/download-artifact here: its cross-run inputs (run-id
+      # semantics incl. "latest") could not be re-verified against the v4
+      # README from this network, and an unverified input name is exactly the
+      # invented-magic this slice forbids. gh is verifiable (see sources
+      # above) and does the same job.
+      - name: Fetch prior trend artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download -p 'nightly-trend-*' -D prior-trends
+      - name: Repeated bench (5 passes) + JSONL capture
+        run: bash scripts/ci/run-nightly-bench.sh
+        env:
+          OUT_DIR: trend-out
+          RUN_ID: ${{ github.run_id }}
+      # Trend artifact schema: one JSON object per line --
+      #   {run, ts, row, n, value, unit, extra, budget, budget_unit, passes,
+      #    source}
+      # documented in scripts/ci/bench-trend.py's module docstring (field-by-
+      # field, incl. which bench/src/main.rs line each budget came from).
+      # Append-only per night; summariser treats `run` as the grouping key.
+      - name: Upload this night's trend JSONL
+        # If the bench build itself died there is no JSONL; upload-artifact@v4
+        # fails on an empty path -- that failure IS the signal, so no
+        # if: guard here.
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-trend-${{ github.run_id }}
+          path: trend-out/*.jsonl
+          retention-days: 30   # 10x the persist-3 window; past that the trend table is
+                               # history, not gating input (and 90d is the Actions max --
+                               # 30d keeps artifact storage bounded for a daily JSONL)
+      - name: Regression gate (table + persist-3 breach rule)
+        run: python3 scripts/ci/summarise-trends.py prior-trends trend-out --current-run ${{ github.run_id }}
+
+  # Nightly-only slow test profile: the PR job runs `cargo test --workspace`
+  # at proptest's default 256 cases per property; 2048 (8x) explores inputs a
+  # 3-minute PR run will not find. Basis: proptest's Config::cases() default
+  # is 256 (docs.rs/proptest/proptest/test_gen/struct.Config.html, fetched
+  # 2026-12-08); 8x is the classic nightly/deep-test multiplier that keeps a
+  # property suite inside a ~30-min nightly envelope on 2-core runners.
+  # proptest also PERSISTS failing cases (core/proptest-regressions/), so a
+  # deep nightly that finds a bug leaves a repro on disk for the next PR run.
+  slow-tests:
+    name: 'slow profile: proptest 2048 cases (8x default)'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Unit + integration tests, deep proptest
+        env:
+          PROPTEST_CASES: "2048"   # env override is read by proptest itself (docs.rs Config)
+        run: cargo test --workspace
+      - name: Memory gates again under the slow profile
+        run: |
+          cargo build --release -p ai-git-bench
+          ./target/release/bench rss
+          ./target/release/bench suspend 5
+
+  # DESIGN.md 4.9's five E2E flows (命令面板 / 暂存与提交 / diff 跳转 / 主题切换 /
+  # 语言切换) over tauri-driver/WebDriver. Investigation result (sources in
+  # scripts/ci report + here): the INFRASTRUCTURE is viable on ubuntu-22.04 --
+  #   * the official v2 WebDriver CI guide (v2.tauri.app/develop/tests/webdriver/ci/)
+  #     uses exactly libwebkit2gtk-4.1-dev + webkit2gtk-driver + xvfb +
+  #     xvfb-run + a cargo-installed tauri-driver;
+  #   * packages.ubuntu.com/jammy/webkit2gtk-driver ships /usr/bin/WebKitWebDriver.
+  # But the REPO-side preconditions do not exist yet and live in paths this CI
+  # slice must not touch: no e2e test harness anywhere in the repo, zero
+  # data-testid= ATTRIBUTES in ui/src production code (round-90 recheck: jsdom
+  # behaviour lanes landed in ui/src/lib/__tests__/dom/ and now cover all five
+  # flows with role/label selectors -- the 提交 half closed when commitDispatch
+  # joined the set -- but they deliberately added no testids, their only grep
+  # hits are comments, so WebDriver still has no stable selectors and flows
+  # without them are theatre), no tauri-plugin-wdio
+  # in src-tauri -- and DESIGN.md's own
+  # open-items table (O3) defers tauri-driver E2E as P1 ("前置过重").
+  # So this job is honest precondition checking, not a fake E2E: it installs
+  # the verified-working system prerequisites, pins the tool versions, then
+  # ASSERTS each repo-side precondition and fails with "precondition X unmet"
+  # naming what a follow-up PR must add. Once those land, the same job gains
+  # real flow steps; promotion criteria are listed in the final step's echo.
+  # dispatch-only: a nightly-scheduled red with nobody's fault but "not built
+  # yet" trains everyone to ignore nightlies.
+  ui-e2e-preconditions:
+    name: 'UI E2E (DESIGN 4.9 five flows): preconditions only -- dispatch-only until harness lands'
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System prerequisites (from the official v2 CI guide)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
+            webkit2gtk-driver xvfb
+      - name: Pinned driver + CLI
+        run: |
+          # Pins dated 2026-12-08 from crates.io API: tauri-driver latest stable
+          # 2.2.0; tauri-cli latest stable 2.13.0 (matches the repo's tauri lib
+          # dependency "2.13" in src-tauri/Cargo.toml -- CLI minor tracks the lib).
+          cargo install tauri-cli --version "=2.13.0" --locked
+          cargo install tauri-driver --version "=2.2.0" --locked
+      - name: WebDriver binary present
+        run: test -x /usr/bin/WebKitWebDriver && /usr/bin/WebKitWebDriver --help >/dev/null 2>&1 || { echo "precondition WebKitWebDriver unmet (webkit2gtk-driver install failed?)"; exit 1; }
+      - name: Build UI + Tauri binary (what a real E2E would drive)
+        run: |
+          npm ci --prefix ui
+          npm run build --prefix ui
+          cargo tauri build --no-bundle --config '{"build":{"beforeBuildCommand":""}}'
+      - name: Repo-side precondition assertions
+        run: |
+          fail=0
+          # 1. WebDriver harness: repo-level wdio/webdriver test config
+          if ! ls wdio.conf.* ui/wdio.conf.* e2e/ tests/e2e/ >/dev/null 2>&1; then
+            echo "precondition WebDriver test harness unmet: add an e2e/ project (e.g. tauri-plugin-wdio or a wdio runner pointed at tauri-driver)"; fail=1
+          fi
+          # 2. Stable selectors for the five DESIGN 4.9 flows. Counts the
+          # ATTRIBUTED form (`data-testid=`) in production code only, excluding
+          # __tests__: as of round 90 the plain `grep -rl data-testid ui/src`
+          # matches three test files whose only occurrences are comments
+          # saying no testid was added -- a precondition that a comment can
+          # satisfy is theatre in both directions (it can pass early AND it
+          # passed... never mind, it passes early, which is the dangerous one).
+          if [ "$(grep -rl 'data-testid=' --include='*.tsx' --include='*.ts' ui/src | grep -v __tests__ | wc -l)" -eq 0 ]; then
+            echo "precondition stable UI selectors unmet: add data-testid= attributes to the five flow surfaces (命令面板, 暂存/提交, diff 跳转, 主题切换, 语言切换) in ui/src production components (jsdom behaviour lanes exist in ui/src/lib/__tests__/dom/ but WebDriver needs stable selectors)"; fail=1
+          fi
+          # 3. E2E driver plugin wired into the app (tauri.conf/capabilities)
+          if ! grep -q tauri-plugin-wdio src-tauri/Cargo.toml; then
+            echo "precondition E2E driver plugin unmet: add tauri-plugin-wdio to src-tauri (test/dev profile)"; fail=1
+          fi
+          if [ "$fail" -ne 0 ]; then
+            echo "---"
+            echo "promotion criteria: when all three preconditions pass, replace THIS step's"
+            echo "assertions with xvfb-run + tauri-driver runs of the five flows and drop"
+            echo "the if: dispatch-only guard so the job joins the nightly schedule."
+            exit 1
+          fi
+          echo "all repo-side preconditions met -- E2E flows are ready to be added"

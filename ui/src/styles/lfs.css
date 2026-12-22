@@ -1,0 +1,682 @@
+/*
+ * Git LFS pane and its two consent dialogs (D88). Split into its own file the
+ * way stash.css and panels.css split theirs: the lane grows independently of
+ * the shell, and its dialogs render through the AntD Modal portal (a portal
+ * subtree is NOT inside `.ag-lfs-pane`), so every selector here is flat —
+ * scoping under the pane root would silently unstyle the dialogs.
+ *
+ * Colours, spacing, radii and type steps come from ../theme/tokens.css only
+ * (5.9). No bare hex/rgb and no new magic px: the few sizes the token table
+ * does not carry are written as calc() derivations from existing tokens with
+ * the derivation in a comment beside each one.
+ *
+ * Focus posture: the global `:focus-visible` outline (app.css:44) already puts
+ * the token ring (--ag-focus-width / --ag-focus-ring) on every AntD control in
+ * this pane and its dialogs, and the row highlight comes from list-nav.css's
+ * `[data-ag-row-nav] [role='row'].is-active` inset ring — `useListNav` puts
+ * the single tab stop on `.ag-lfs-scroll` and reports the row through
+ * aria-activedescendant, exactly like the submodule pane. This file therefore
+ * adds no second ring: a second outline on the same tab stop is the "two
+ * answers to where the keyboard is" defect list-nav.css exists to prevent.
+ */
+
+/* --- Pane skeleton: pane / scroll / toolbar count+check / loading --- */
+
+.ag-lfs-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.ag-lfs-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--ag-space-1) var(--ag-space-2);
+}
+
+/* The toolbar's select-all box and each row's box cell share the class the way
+   `.ag-submodule-check` shares it: `flex: none` is the whole rule, and it
+   matters because the text columns beside them are the shrink targets — a
+   checkbox allowed to shrink is what gets clipped at the dock's minimum, in a
+   pane whose transfers are aimed at it. */
+.ag-lfs-check {
+  flex: none;
+}
+
+.ag-lfs-count {
+  color: var(--ag-text-secondary);
+  /* The aux step (`--ag-font-size-xs`, 11 at the 13px baseline). This used to
+     read `calc(--ag-font-size-gutter − 1px)`, which computed the same 11px but
+     tied a table's aux text to the *line-number* token — a second, unrelated
+     reason for it to change size. The scale has the step now, so the derivation
+     and its hairline arithmetic both go away. */
+  font-size: var(--ag-font-size-xs);
+  flex: none;
+  /* The count changes under the cursor on every click/refresh; tabular digits
+     stop the toolbar buttons beside it from shifting sideways
+     (`.ag-submodule-selected`'s reasoning). */
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Loading lives in both surfaces — the pane's scroller and the plan dialog's
+ * body (the same class is reused in LfsDialogs.tsx) — which is a second reason
+ * for the flat selectors. The padding is the "not flush to the frame" contract:
+ * an empty area must not press its spinner against the border.
+ */
+.ag-lfs-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ag-space-2);
+  padding: var(--ag-space-4);
+  color: var(--ag-text-secondary);
+}
+
+/*
+ * --- Notices: notice (+ is-failed) / stale / status / version ---
+ *
+ * The notices sit outside the scroller (the nav hook needs the rows to be the
+ * scroller's only children), so they carry the horizontal inset the scroller's
+ * padding would otherwise give them — the `.ag-submodule-notice` posture.
+ * Unlike that sibling they do NOT paint `--ag-elevated-bg` under the text:
+ * this pane lives in the git-log window whose surface is `--ag-panel-bg`, and
+ * `--ag-status-deleted` / `--ag-text-secondary` measured on the light elevated
+ * fill are 4.49:1 and the dark pairing 3.75:1 — under the AA 4.5 floor this
+ * file is held to (measured from the tokens; reported rather than routed
+ * around with a new colour). The border-plus-radius box keeps the notice
+ * readable at 5.36:1 light / 4.88:1 dark. Failure is never only a colour
+ * change: is-failed also carries the inset severity bar (shape) and the
+ * role="alert" the markup already sets.
+ */
+.ag-lfs-notice {
+  margin: var(--ag-space-2) var(--ag-space-2) 0;
+  padding: var(--ag-space-2) var(--ag-space-3);
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  color: var(--ag-text-secondary);
+  /* Notice copy is a full engine sentence, so it keeps the 12px gutter step
+     (the `.ag-submodule-notice` size), not the 11px chip step. */
+  font-size: var(--ag-font-size-gutter);
+}
+
+.ag-lfs-notice.is-failed {
+  color: var(--ag-status-deleted);
+  box-shadow: inset var(--ag-focus-width) 0 0 var(--ag-status-deleted);
+}
+
+/* The stale-rows line lives inside the failed notice and stays one step
+   quieter than the failure itself: it qualifies the rows below, it is not a
+   second error (the `.ag-submodule-stale` relationship). The quieter rank is
+   carried by colour (the recessed token against the notice's red) and by its
+   position inside the notice — deliberately NOT by dropping to the step below
+   the aux one: `--ag-font-size-xxs` exists but is reserved for glyph-sized
+   marks (monogram, caret, counter) exactly because this pane renders CJK copy,
+   where a sentence at that size stops being legible long before it fails AA. */
+.ag-lfs-stale {
+  margin-top: var(--ag-space-1);
+  color: var(--ag-text-ignored);
+}
+
+/* The gate's availability sentence(s) between the toolbar and the list: an
+   explanatory strip, quieter than a notice — the panel's facts, not an alert.
+   Its runs keep normal weight; only `version` is de-emphasised, so the strip
+   reads as one sentence with a footnote rather than two competing claims. */
+.ag-lfs-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ag-space-1);
+  margin: var(--ag-space-2) var(--ag-space-2) 0;
+  padding: 0 var(--ag-space-1);
+  color: var(--ag-text-secondary);
+  /* Sentence strip, same 12px step as the notices. */
+  font-size: var(--ag-font-size-gutter);
+}
+
+.ag-lfs-version {
+  font-family: var(--ag-font-mono);
+  color: var(--ag-text-ignored);
+}
+
+/*
+ * --- Entry rows: row / main / detail / tag (+state words) / path / size / oid ---
+ *
+ * The row mirrors `.ag-submodule-row` (the worktree row's documented
+ * proportions): check fixed, main and detail as the shrink pair, everything
+ * else content-sized. main : detail = 2 : 3 — the path is what the user chose,
+ * so it keeps above half the text room at the dock's 220px minimum. The two
+ * columns are `flex: N 1 0` with `min-width: 0` and ellipsized children: a
+ * pathological path shrinks its own track instead of pushing the state tags,
+ * size and OID out of the row, and the full path is the row's tooltip.
+ */
+.ag-lfs-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-2);
+  min-height: var(--ag-commit-row-h);
+  /* Vertical padding 0: the row's height is the fixed token row (--ag-commit-row-h,
+     5.2 fixed-row spec), so block padding would only risk outgrowing it — the
+     sibling in-tab list `.ag-stashview-row` (stash.css) sets the same posture.
+     Horizontal padding comes from the scroller's inset instead. */
+  padding: 0;
+  /* D211: 行线去掉（IDEA 无行线），与 stash/submodule/worktree 行同一读法。
+     占位保留，下面的规则只给高对比档把色请回。 */
+  border-bottom: 1px solid transparent;
+  /* Click selects, double-click reveals in the OS file manager — both stay
+     inside the window, so neither the hand nor a text caret is the promise
+     (the `.ag-submodule-row` cursor reasoning, verbatim applicable). */
+  cursor: default;
+}
+
+/* D211 的 HC 例外（D208 同法）：高对比档下这条线是骨架线。 */
+[data-contrast='high'] .ag-lfs-row {
+  border-bottom-color: var(--ag-border);
+}
+
+.ag-lfs-row:hover {
+  background: var(--ag-hover-bg);
+}
+
+/* Selection reuses --ag-selected-bg exactly as the stash/submodule/change rows
+   do (one answer to "this set is chosen"), and the semantic text token is NOT
+   switched — the per-row state tags carry their own semantic colour, and
+   overriding `color` here would repaint the red "malformed" badge as
+   chosen-text, a statement about the file, not about the selection. */
+.ag-lfs-row.is-selected {
+  background: var(--ag-selected-bg);
+}
+
+.ag-lfs-main {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ag-space-1);
+  min-width: 0;
+  flex: 2 1 0;
+}
+
+.ag-lfs-detail {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ag-space-2);
+  min-width: 0;
+  flex: 3 1 0;
+}
+
+.ag-lfs-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* Middle-truncating a path would be the honest choice (the tail names the
+     file, the head names the module) but no browser does that in CSS; the full
+     path is the row's tooltip (the `.ag-stashview-path` admission). */
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/*
+ * The state tags follow the ref-chip shape (panels.css tag family: 11px text,
+ * 16px line, --ag-radius-xs corners, 1px solid currentColor) so they read as the
+ * same kind of information as the commit-list chips. Both fixed sizes are
+ * token reads: the 16px line takes var(--ag-icon-size), the token table's 16px
+ * step, equal to the panels.css chip line so the two chip families share one
+ * rhythm; the radius takes --ag-radius-xs, the 3px mark step, which is what
+ * .ag-submodule-tag — the same shape in the same list position — already
+ * reads. It used to be calc(--ag-space-1 − 1px), which resolved to the same
+ * 3px and then moved to 1px under the compact density: a chip that changes
+ * shape between densities while every sibling chip does not. The radius scale
+ * is not the spacing scale and does not follow it, by design.
+ *
+ * Colour carries the meaning (green=materialised, purple=pointer, red=broken,
+ * amber=absent/uncached) but never alone: every tag is a bordered pill whose
+ * label is a word (never just a tint), and the combination badge `is-combined`
+ * additionally fills, so "stored not materialised" survives greyscale and
+ * colour-blindness as a shape difference too.
+ */
+.ag-lfs-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  padding: 0 var(--ag-space-1);
+  border: 1px solid currentColor;
+  border-radius: var(--ag-radius-xs);
+  /* aux step: see .ag-lfs-count for why the scale owns it. */
+  font-size: var(--ag-font-size-xs);
+  /* 16px line: the token table's 16px step, see the block comment. */
+  line-height: var(--ag-chip-h);
+  white-space: nowrap;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-lfs-tag.is-materialised {
+  color: var(--ag-status-added-text);
+}
+
+/* A pointer is the "file is not here yet" fact that the modified purple already
+   carries in the file list; malformed is a wrong file, so it is the deleted
+   red; absent is amber — the ordinary state before a fetch, not a failure. */
+.ag-lfs-tag.is-pointer {
+  color: var(--ag-status-modified);
+}
+
+.ag-lfs-tag.is-malformed {
+  color: var(--ag-status-deleted);
+}
+
+.ag-lfs-tag.is-absent {
+  color: var(--ag-status-conflict-text);
+}
+
+/* `not_lfs_tracked` should be impossible here (the list is tracked paths), but
+   the engine tag has a mapping and the mapping must not shout: it is the
+   absence of a fact, so it wears the recessed text, italic-free and still
+   readable (D32: never an empty slot). */
+.ag-lfs-tag.is-not-tracked {
+  color: var(--ag-text-ignored);
+}
+
+.ag-lfs-tag.is-cached {
+  color: var(--ag-status-added-text);
+}
+
+/* Not-cached is "act before your push/fetch surprises you" — the amber action
+ * tone, not the red of a broken file. `unknown` de-emphasises like the
+ * submodule `is-unknown` flag: it reports the absence of a count and must not
+ * compete with real states while staying visible text. */
+.ag-lfs-tag.is-not-cached {
+  color: var(--ag-status-conflict-text);
+}
+
+.ag-lfs-tag.is-object-unknown {
+  color: var(--ag-text-ignored);
+}
+
+/* Attribution badges (rowAttributionView in lib/lfsPanel.ts). Both tones are
+   the recessed family the lane already uses for "the absence of a fact": a
+   contradiction is amber like `is-absent`/`is-not-cached` — act-before-you-
+   transfer, not the red of a broken file — and the unaskable rule answer
+   de-emphasises like `is-object-unknown`, because "could not ask" must stay
+   visible text without competing with the states a transfer can change. */
+.ag-lfs-tag.is-rule-conflict {
+  color: var(--ag-status-conflict-text);
+}
+
+.ag-lfs-tag.is-rule-unknown {
+  color: var(--ag-text-ignored);
+}
+
+/* The combined badge fills (accent) where its siblings only outline: it is the
+ * one state the two bordered tags cannot say together, so it earns a heavier
+ * shape as well as a hue, and --ag-accent-ink is the token whose contrast on
+ * the accent fill is pinned in tokens.css for exactly this pairing. */
+.ag-lfs-tag.is-combined {
+  background: var(--ag-accent-fill);
+  border-color: var(--ag-accent-fill);
+  color: var(--ag-accent-ink);
+}
+
+/* Declared pointer size and short OID are machine text the user verifies by
+   eye (4.10), so both get the mono face the hashes get elsewhere. Both are
+   content-sized (flex: none) and sit AFTER the ellipsizing path track, so they
+   can never be the thing a long path eats. */
+.ag-lfs-size {
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-xs); /* aux step, see .ag-lfs-count */
+  color: var(--ag-text-secondary);
+  white-space: nowrap;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-lfs-oid {
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-xs); /* aux step, see .ag-lfs-count */
+  color: var(--ag-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Capped at the shell's chip budget (a hash is identity text, never a column
+     claim): the full OID is the span's tooltip, so the cap cannot hide truth. */
+  max-width: var(--ag-ref-chip-max-w);
+  flex: none;
+}
+
+/*
+ * --- Run report: report (+tone) / head / headline / counts / delivery /
+ *     missing (+title/list, missing-path/missing-oid) ---
+ *
+ * The banner is the engine's answer to a transfer the user consented to, so it
+ * gets the notice box (same margin/padding/radius contract) and its tone is
+ * carried twice: the leading semantic bar AND a bold neutral headline —
+ * `runReportView` in lib/lfsPanel.ts routes exactly the four ReportTone words,
+ * and each bar colour is the token that meaning already wears in the app
+ * (added/conflict/deleted, neutral to the secondary text token). The bar is a
+ * non-text mark (WCAG 1.4.11, 3:1) and every bar colour clears 5:1 on this
+ * pane's --ag-panel-bg surface. Like the notices there is no elevated fill
+ * under the body text: `--ag-text-secondary` on the light elevated fill
+ * measures 4.49:1, under the AA floor this file is held to, and the banner is
+ * told apart by its bar and its border instead.
+ */
+.ag-lfs-report {
+  margin: var(--ag-space-2) var(--ag-space-2) 0;
+  padding: var(--ag-space-2) var(--ag-space-3);
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  color: var(--ag-text-secondary);
+  /* Banner copy is engine sentences, same 12px step as the notices. */
+  font-size: var(--ag-font-size-gutter);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-1);
+  box-shadow: inset var(--ag-focus-width) 0 0 var(--ag-text-secondary);
+  /* Inset bar width: var(--ag-focus-width) is the token table's 2px step, the
+     narrowest inset bar that reads as deliberate next to the 1px hairlines
+     here — the same value (and derivation) `.ag-submodule-row.is-affected`
+     (panels.css) records for the same device, kept token-based per this file's
+     no-bare-px contract. */
+}
+
+.ag-lfs-report.is-success {
+  box-shadow: inset var(--ag-focus-width) 0 0 var(--ag-status-added);
+}
+
+.ag-lfs-report.is-warning {
+  box-shadow: inset var(--ag-focus-width) 0 0 var(--ag-status-conflict);
+}
+
+.ag-lfs-report.is-error {
+  box-shadow: inset var(--ag-focus-width) 0 0 var(--ag-status-deleted);
+}
+
+.ag-lfs-report.is-neutral {
+  box-shadow: inset var(--ag-focus-width) 0 0 var(--ag-text-secondary);
+}
+
+.ag-lfs-report-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-2);
+}
+
+/* The headline is the verdict sentence: primary text plus bold, so the tone
+   reads in weight even where only the bar carries it in colour. It shrinks
+   with an ellipsis rather than pushing the dismiss button out of the head —
+   the counts and the spacer are the fixed riders, the sentence is the flexible
+   one; the full engine sentence also stands in the banner body as delivery. */
+.ag-lfs-report-headline {
+  color: var(--ag-text-primary);
+  font-weight: var(--ag-weight-strong);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-lfs-report-counts {
+  color: var(--ag-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-lfs-report-delivery {
+  color: var(--ag-text-secondary);
+}
+
+/* The partial outcome's missing-object roster: a title, then the same
+   path+OID mono pair the rows use, so a path named in the report is readable
+   with the same eyes as the same path in the list above. */
+.ag-lfs-report-missing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-1);
+}
+
+.ag-lfs-report-missing-title {
+  color: var(--ag-text-secondary);
+  font-weight: var(--ag-weight-strong);
+}
+
+.ag-lfs-report-missing-list {
+  margin: 0;
+  padding-left: var(--ag-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-1);
+  /* The roster is bounded by the same overlay-list ceiling the confirmation
+     lists use (min(70vh, 560px), panels.css's `.ag-submodule-confirm-list`
+     reasoning): a partial push of a thousand paths must not push the rest of
+     the pane off the docked area; it scrolls internally instead. */
+  max-height: var(--ag-menu-max-h);
+  overflow: auto;
+}
+
+.ag-lfs-report-missing-list li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ag-space-2);
+  min-width: 0;
+}
+
+.ag-lfs-missing-path {
+  font-family: var(--ag-font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  /* The path is the identifier in this pair, so it takes the variable track
+     and the hash — which is already short-hashed — keeps its content width. */
+  flex: 1 1 auto;
+}
+
+.ag-lfs-missing-oid {
+  font-family: var(--ag-font-mono);
+  color: var(--ag-text-secondary);
+  white-space: nowrap;
+  flex: none;
+}
+
+/*
+ * --- Plan dialog (consent before a transfer): plan-reason / plan-scope /
+ *     plan-degraded / plan-warning / plan-bytes / plan-entries-title /
+ *     plan-entries / plan-more + the entry row (entry-path/action/size/oid) ---
+ *
+ * These selectors also style content in the AntD Modal portal, which is not a
+ * descendant of `.ag-lfs-pane` — the flat-selector contract from the file
+ * header. The modal paints `colorBgElevated` (light: --ag-panel-bg white,
+ * dark: --ag-elevated-bg), so every contrast note below is measured on that
+ * pair. Body paragraphs zero their UA margin: `.ag-dialog-body` is the flex
+ * column that owns the gaps, and a 1em browser margin would double every one.
+ */
+.ag-lfs-plan-reason {
+  margin: 0;
+  color: var(--ag-text-primary);
+  /* The reason is the sentence the Run button acts on or refuses — full-size
+     UI text (5.2 --ag-font-size), same leading as `.ag-dialog-text`. */
+  font-size: var(--ag-font-size);
+  line-height: var(--ag-leading-ui);
+}
+
+.ag-lfs-plan-scope {
+  margin: 0;
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-gutter);
+  line-height: var(--ag-leading-ui);
+}
+
+/*
+ * Degraded and warning are both "act before this bites you" sentences, and they
+ * paint amber as *body text* — the hardest job this hue has. Bare
+ * --ag-status-conflict is 3.14:1 on the dialog surface (a dialog paints
+ * `--ag-panel-bg`; antdTheme.ts Modal.contentBg), so this rule used to hand-mix
+ * `color-mix(in srgb, var(--ag-status-conflict) 70%, var(--ag-text-primary))`,
+ * which measured 5.01 there and is what `--ag-ref-tag` used to be as well. That
+ * recipe is retired in favour of the palette's own text role: the same 70% mix
+ * measures 4.20 on the elevated surface a non-modal panel uses, i.e. it was only
+ * ever AA on white, while --ag-status-conflict-text holds AA on every surface in
+ * the mode (5.54 on the panel here, 4.52 worst-case on the row wash; HC 9.83).
+ * Weight 600 is the second channel so the sentence never depends on the hue
+ * alone, matching how the report headline pairs weight with its bar (2.12 ③).
+ */
+.ag-lfs-plan-degraded,
+.ag-lfs-plan-warning {
+  margin: 0;
+  color: var(--ag-status-conflict-text);
+  font-weight: var(--ag-weight-strong);
+  font-size: var(--ag-font-size-gutter);
+  line-height: var(--ag-leading-ui);
+}
+
+/* The byte-count at stake is the number the consent is about: primary text,
+   tabular digits, bold — the amount should be readable at a glance back
+   through the dialog after the button press is over. */
+.ag-lfs-plan-bytes {
+  margin: 0;
+  color: var(--ag-text-primary);
+  font-weight: var(--ag-weight-strong);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--ag-font-size-gutter);
+}
+
+.ag-lfs-plan-entries-title {
+  color: var(--ag-text-secondary);
+  font-weight: var(--ag-weight-strong);
+  font-size: var(--ag-font-size-gutter);
+}
+
+/*
+ * The quoted plan table: the scope the user is approving, so it is a bounded
+ * box (`.ag-submodule-confirm-list`'s ceiling, min(70vh, 560px) via
+ * --ag-menu-max-h, so a hundred-entry plan cannot grow the modal past the
+ * window). Inset panel-bg + border so the table reads as quoted engine output
+ * rather than dialog prose; paths are mono machine text and ellipsize in the
+ * variable track while the action word, size and OID keep their content width
+ * — the same "a long path never eats the fixed riders" contract as the pane's
+ * rows.
+ */
+.ag-lfs-plan-entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  background: var(--ag-panel-bg);
+  max-height: var(--ag-menu-max-h);
+  overflow: auto;
+}
+
+.ag-lfs-plan-entries li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ag-space-2);
+  min-width: 0;
+  min-height: var(--ag-change-row-h);
+  padding: 0 var(--ag-space-2);
+}
+
+/* Hairline between table rows is the in-card divider token — one step from the
+ * list's own panel-bg, never a full border (tokens.css 5.9 divider contract);
+ * the box's outer edge keeps --ag-border. */
+.ag-lfs-plan-entries li + li {
+  border-top: 1px solid var(--ag-divider);
+}
+
+.ag-lfs-entry-path {
+  font-family: var(--ag-font-mono);
+  color: var(--ag-text-primary);
+  font-size: var(--ag-font-size-gutter);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  /* The path is the entry's identity: it holds the flexible track, and the
+     full OID (the li's title tooltip) covers what the ellipsis hides. */
+  flex: 1 1 auto;
+}
+
+/* The engine's per-row verb word ("would transfer" / "already has it" /
+   "refused") is neutral chrome here: `runReportView`/the DTO keep refusal
+   honest in the WORD; a CSS rule cannot know which row is the refusal, and
+   pre-painting every action cell red or green would fake a verdict the class
+   does not carry. */
+.ag-lfs-entry-action {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-xs); /* aux step, see .ag-lfs-count */
+  white-space: nowrap;
+  flex: none;
+}
+
+.ag-lfs-entry-size {
+  font-family: var(--ag-font-mono);
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-xs); /* aux step, see .ag-lfs-count */
+  white-space: nowrap;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-lfs-entry-oid {
+  font-family: var(--ag-font-mono);
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-xs); /* aux step, see .ag-lfs-count */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: var(--ag-ref-chip-max-w);
+  flex: none;
+}
+
+/* Engine-flagged truncation without a count — quiet prose under the table,
+   never a claim of a number. */
+.ag-lfs-plan-more {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-gutter);
+}
+
+/*
+ * --- Install dialog: install-blurb / install-dir / install-foreign-title /
+ *     install-foreign ---
+ *
+ * Same portal contract as the plan rules. The install claims are engine
+ * claims, so they are prose the user reads (not chips): body text stays the
+ * `.ag-dialog-text` register (secondary, 12px, `--ag-leading-ui`).
+ */
+.ag-lfs-install-blurb {
+  margin: 0;
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-gutter);
+  line-height: var(--ag-leading-ui);
+}
+
+/* The hooks directory is interpolated into a translated sentence, so the whole
+   line stays prose; `overflow-wrap: anywhere` is the Windows-path contract
+   `.ag-worktree-confirm-path` and `.ag-submodule-confirm-list` record — a
+   `\\?\` or long UNC root with no break opportunity must widen nothing. */
+.ag-lfs-install-dir {
+  margin: 0;
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-gutter);
+  line-height: var(--ag-leading-ui);
+  overflow-wrap: anywhere;
+}
+
+.ag-lfs-install-foreign-title {
+  color: var(--ag-text-secondary);
+  font-weight: var(--ag-weight-strong);
+  font-size: var(--ag-font-size-gutter);
+}
+
+/* The named files a --force install would replace: machine names, verified by
+   eye, mono and wrapping anywhere for the same Windows-path reason as the
+   hooks directory above. This is the dialog's danger inventory; the list
+   itself stays neutral prose (the danger button's AntD `danger` styling is the
+   action's own channel) — over-painting every listed hook red would make a
+   routine "these are the files" list shout. */
+.ag-lfs-install-foreign {
+  margin: 0;
+  padding-left: var(--ag-space-4);
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-gutter);
+  line-height: var(--ag-leading-ui);
+  overflow-wrap: anywhere;
+}

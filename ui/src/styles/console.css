@@ -1,0 +1,177 @@
+/*
+ * Git-console lane styles (DESIGN.md 4.12.8): the job-trace viewer
+ * (`components/jobs/JobTraceDialog.tsx`, D90) and `ag-console-dialog`, the class
+ * `GitConsoleDialog.tsx:182` has applied since that dialog was written while no
+ * stylesheet anywhere defined it — the orphaned-class defect
+ * scripts/check-styles.mjs reports. No other foreign class is defined here.
+ *
+ * NOTE: this file still needs `import './styles/console.css';` added in
+ * src/main.tsx (that file is owned by the coordinator); the style gate walks all
+ * .css under src regardless of imports, so it validates these rules today.
+ *
+ * Both panes render through the AntD Modal portal (outside `.ag-*` app subtree),
+ * so every selector here is flat, same posture as lfs.css. Colours, spacing,
+ * radii and type come from ../theme/tokens.css only (5.9): sizes the token table
+ * does not carry are written as calc() derivations from tokens with the
+ * derivation beside each one.
+ */
+
+/* --- Dialog shell (shared by Git Console and the job-trace viewer) ---------- */
+
+/* The width is set by the Modal's `width` prop (720 in both dialogs); what the
+   class owns is the body rhythm — the prop-driven width and the AntD default
+   body padding leave the toolbar glued to the output list. One --ag-space-2 of
+   gap, same as `.ag-console-command`'s flex gap (app.css:4281). */
+.ag-console-dialog .ant-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-2);
+}
+
+/* --- Task-centre row entry (TaskCenter.tsx) --------------------------------- */
+
+/* Footer action strip: the trace icon and the Cancel button share one right-side
+   group; --ag-space-1 is the intra-group gap so the two buttons read as one
+   cluster and --ag-space-2 between clusters stays the footer's own gap
+   (app.css `.ag-task-footer`). */
+.ag-trace-entry {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  flex: none;
+}
+
+/* --- Job-trace dialog -------------------------------------------------------- */
+
+.ag-trace-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ag-space-2);
+}
+
+.ag-trace-note {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-sm);
+}
+
+.ag-trace-count {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ag-space-2);
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-sm);
+}
+
+/* Which cap produced a short list, in its own line under the count. It is a footnote
+   by design — the count is what the user came to read — but it can never be folded into
+   the count, because the two causes have different fixes and the sentence is where that
+   difference is stated (api/trace.rs `lines_retention_capped` doc).
+   `--ag-text-ignored` rather than `--ag-text-secondary` so the count stays the line that is
+   read first; the token is one of the theme table's contrast-tuned text colours (see the
+   per-theme values in theme/tokens.css), so de-emphasis here is not a contrast risk. */
+.ag-trace-why {
+  color: var(--ag-text-ignored);
+  font-size: var(--ag-font-size-sm);
+  display: grid;
+  gap: var(--ag-space-1);
+}
+
+/* Scrollable transcript. 440px mirrors `.ag-reflog-list` /
+   `.ag-filehistory-list` (app.css:3935), the house height for a record list
+   inside a dialog: at the 12px code line height that is ~25 output lines before
+   scrolling, and reusing the standing number beats inventing one. */
+.ag-trace-list {
+  max-height: 440px;
+  overflow: auto;
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  background: var(--ag-panel-bg);
+}
+
+.ag-trace-row {
+  padding: var(--ag-space-2) var(--ag-space-3);
+  border-bottom: 1px solid var(--ag-border);
+}
+
+.ag-trace-row:last-child {
+  border-bottom: none;
+}
+
+.ag-trace-row-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-2);
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-gutter);
+}
+
+/* Engine line number, right-padded to a stable column so #10 does not shift the
+   program name vs #9: 7ch fits `#` + the widest count the engine's wire budget
+   can carry (1 MiB body / the smallest plausible line record, a few hundred
+   bytes — core/src/api/trace.rs — is well under six digits). */
+.ag-trace-num {
+  min-width: 7ch;
+  color: var(--ag-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-trace-program {
+  font-weight: var(--ag-weight-strong);
+}
+
+.ag-trace-duration {
+  color: var(--ag-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* >200ms rows carry the engine's warn threshold as text (DESIGN.md 4.12.8); the
+   colour is the existing warning-role token, never colour alone (the word
+   慢/slow is the real channel, 2.12 D52③). */
+.ag-trace-slow {
+  color: var(--ag-status-conflict-text);
+  margin-left: var(--ag-space-1);
+}
+
+/* One chip per argv element (4.12.8 「参数数组」). Wraps: the engine ships the
+   whole masked argv and a fetch can carry dozens of refs. */
+.ag-trace-args {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ag-space-1);
+  margin-top: var(--ag-space-1);
+}
+
+.ag-trace-arg {
+  background: var(--ag-pill-bg);
+  border-radius: var(--ag-radius);
+  padding: 0 var(--ag-space-1);
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-primary);
+  /* Long pathspecs/URLs must not widen the dialog: cap at half the 720px modal
+     (the Modal width, minus its default padding) and ellipsize; the full value
+     stays reachable through the title tooltip and 「复制命令」. */
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Transcript body: same mono treatment as the console pane's `pre`
+   (app.css `.ag-console-output pre`), because it is the same kind of text. */
+.ag-trace-output {
+  margin: var(--ag-space-1) 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-gutter);
+  color: var(--ag-text-primary);
+}
+
+.ag-trace-nooutput {
+  margin-top: var(--ag-space-1);
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-sm);
+  font-style: italic;
+}

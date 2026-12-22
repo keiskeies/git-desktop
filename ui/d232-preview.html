@@ -1,0 +1,161 @@
+<!doctype html>
+<!--
+  D232/D235/D236/D239 效果预览页（临时，可随时删除本文件）。
+  背景：桌面壳在本自动化环境无法拉起 WebView2（0x80070005/0x80010108），改用 web 方式
+  验证 D232（消息贴泳道、作者贴时间）与 D235（消息贴本行图缘）。真实应用界面在 /
+  （需 Tauri 后端才有数据）；本页用真实的 tokens.css / app.css / lib/graph.ts /
+  lib/logColumns.ts 几何，以合成提交历史渲染：线性主干收窄泳道、密集 merge（八爪鱼
+  7 道 + merge 训练逐行开合）下消息左缘逐行贴本行图形右缘。
+  数据是合成的；布局数学与列模板 100% 来自应用源码。
+-->
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ai-git · D232/D235/D236/D239 预览</title>
+    <style>
+      body {
+        margin: 0;
+        background: var(--ag-app-bg);
+        font-family: var(--ag-font-ui, system-ui, sans-serif);
+        font-size: var(--ag-font-size-2, 13px);
+        color: var(--ag-text-primary);
+      }
+      #d232-demo { padding: 16px 20px 40px; }
+      #d232-demo section { margin-bottom: 26px; }
+      #d232-demo h2 { font-size: 14px; margin: 0 0 2px; color: var(--ag-chrome-text-strong); font-weight: 600; }
+      #d232-demo p.note { font-size: 12px; color: var(--ag-text-secondary); margin: 0 0 8px; }
+      #d232-demo .card { border: 1px solid var(--ag-chrome-border); border-radius: 6px; overflow: hidden; background: var(--ag-bg-panel); }
+      #d232-demo .lead-note { font-size: 12px; color: var(--ag-text-secondary); margin: 0 0 14px; }
+    </style>
+  </head>
+  <body>
+    <div id="d232-demo"></div>
+    <script type="module">
+      import '/src/theme/tokens.css';
+      import '/src/styles/app.css';
+      import { EMPTY_GRAPH_LAYOUT, advanceGraphLayout, gutterWidth, laneCount, laneX, messageIndent, rowEdges, laneColorVar, DOT_RADIUS, DOT_RADIUS_BASE, EDGE_W_THROUGH, EDGE_W_CURVE } from '/src/lib/graph.ts';
+      import { logColumnTemplate } from '/src/lib/logColumns.ts';
+
+      const ROWS_LINEAR = [
+        { id: 'L6', parents: ['L5'], s: '修复登录页在小屏下的布局抖动', a: 'zhangsan', t: '2026-12-19 18:40', cur: true, mine: true, refs: [{ c: 'ag-ref-chip is-current', n: 'HEAD -> main' }, { c: 'ag-ref-chip is-tag', n: 'v1.4.0' }] },
+        { id: 'L5', parents: ['L4'], s: '升级 eslint 到 v9 并清理遗留规则', a: 'lisi', t: '2026-12-19 17:05' },
+        { id: 'L4', parents: ['L3'], s: 'README 增加 Windows 构建说明', a: 'zhangsan', t: '2026-12-18 21:40' },
+        { id: 'L3', parents: ['L2'], s: '修正中文提交信息在详情区的换行', a: 'wangwu', t: '2026-12-15 16:22' },
+        { id: 'L2', parents: ['L1'], s: '依赖锁定：lockfile 与 CI 同步', a: 'lisi', t: '2026-12-15 11:07', refs: [{ c: 'ag-ref-chip is-remote', n: 'origin/main' }] },
+        { id: 'L1', parents: [], s: 'initial commit', a: 'zhangsan', t: '2026-12-14 09:31' },
+      ];
+      const ROWS_MERGE = [
+        { id: 'M10', parents: ['C5', 'B3'], s: "Merge branch 'feature/log-columns' — D232 消息贴泳道、作者贴时间", a: 'lead', t: '2026-12-19 19:02', cur: true, mine: true, refs: [{ c: 'ag-ref-chip is-current', n: 'HEAD -> main' }, { c: 'ag-ref-chip is-remote', n: 'origin/main' }] },
+        { id: 'C5', parents: ['C4'], s: '作者列右缘贴时间列左缘，去掉中间空档', a: 'lead', t: '2026-12-19 18:54', mine: true },
+        { id: 'B3', parents: ['B2'], s: '作者列宽改为独立 token --ag-log-author-w', a: 'wangwu', t: '2026-12-19 18:32' },
+        { id: 'C4', parents: ['C3'], s: '消息左缘贴泳道基准线：laneX(d)-laneX(0)=2x messageIndent(d)', a: 'lead', t: '2026-12-19 17:58', mine: true },
+        { id: 'B2', parents: ['B1'], s: '实验：作者右对齐（IDEA 观感）', a: 'wangwu', t: '2026-12-19 17:45' },
+        { id: 'C3', parents: ['C2'], s: '时间列短格式，完整时间留在 tooltip', a: 'lisi', t: '2026-12-19 16:51' },
+        { id: 'M7', parents: ['C2', 'D1'], s: 'Merge hotfix/row-height：175% DPI 行高修复', a: 'lisi', t: '2026-12-18 23:15', refs: [{ c: 'ag-ref-chip is-tag', n: 'v1.3.0' }] },
+        { id: 'C2', parents: ['C1'], s: '行高 token 化：--ag-commit-row-h = 30px', a: 'lisi', t: '2026-12-18 22:02' },
+        { id: 'D1', parents: ['D0'], s: 'hotfix：高 DPI 下提交行文字被裁', a: 'zhangsan', t: '2026-12-18 20:11' },
+        { id: 'C1', parents: ['BASE'], s: '提交列表接入虚拟滚动', a: 'lead', t: '2026-12-15 14:26', mine: true },
+        { id: 'D0', parents: ['BASE'], s: '复现记录：截断步骤与截图', a: 'zhangsan', t: '2026-12-15 10:03' },
+        { id: 'BASE', parents: [], s: 'initial commit', a: 'zhangsan', t: '2026-12-14 08:47' },
+      ];
+
+      const h = (tag, cls, style) => { const e = document.createElement(tag); if (cls) e.className = cls; if (style) Object.assign(e.style, style); return e; };
+      const svgEl = (name, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', name); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+      function section(title, note, rows) {
+        const commits = rows.map((r) => ({ id: r.id, parents: r.parents }));
+        const lay = advanceGraphLayout(EMPTY_GRAPH_LAYOUT, commits);
+        const gw = gutterWidth(lay.maxLaneCount);
+        const lanes = Math.max(...lay.layouts.map((row) => laneCount(row)));
+        const wrap = h('section');
+        const ti = h('h2'); ti.textContent = title; wrap.appendChild(ti);
+        const nt = h('p', 'note'); nt.textContent = note; wrap.appendChild(nt);
+        const card = h('div', 'card');
+        const sc = h('div', 'ag-log-scroll', { position: 'relative', height: rows.length * 30 + 2 + 'px', overflow: 'hidden' });
+        sc.style.setProperty('--ag-log-columns', logColumnTemplate({ showGraph: true, show: { tagNames: true, commitTimestamp: true, author: true, compactRefs: false } }));
+        sc.style.setProperty('--ag-graph-gutter-w', gw + 'px');
+        const hd = h('div', 'ag-log-header');
+        for (const cls of ['ag-log-header-cell is-gutter', 'ag-log-header-cell is-text', 'ag-log-header-cell', 'ag-log-header-cell is-time']) hd.appendChild(h('span', cls));
+        sc.appendChild(hd);
+        lay.layouts.forEach((row, i) => {
+          const r = rows[i];
+          // merge 行淡显 = 应用默认（D218 高亮过滤：mergeCommits 关 → is-dimmed），不是新类名
+          const el = h('div', 'ag-commit-row' + (r.cur ? ' is-active' : '') + (i === 1 ? ' is-selected' : '') + (r.parents.length > 1 ? ' is-dimmed' : ''));
+          el.style.height = '30px';
+          el.style.setProperty('--ag-lane-indent', messageIndent(row, gw) + 'px');
+          const gutter = h('span', 'ag-graph-gutter');
+          const svg = svgEl('svg', { class: 'ag-commit-graph', width: gw, height: '30', viewBox: '0 0 ' + gw + ' 30', 'aria-hidden': 'true' });
+          rowEdges(row, 30).forEach((edge) => {
+            const p = svgEl('path', { d: edge.path, fill: 'none' });
+            p.style.stroke = laneColorVar(edge.lane);
+            p.style.strokeWidth = edge.kind === 'through' ? String(EDGE_W_THROUGH) : String(EDGE_W_CURVE);
+            p.style.strokeLinecap = 'round';
+            svg.appendChild(p);
+          });
+          const dot = svgEl('circle', { cx: laneX(row.nodeLane), cy: '15', r: r.cur ? DOT_RADIUS : DOT_RADIUS_BASE });
+          dot.style.fill = laneColorVar(row.nodeLane);
+          svg.appendChild(dot);
+          gutter.appendChild(svg);
+          el.appendChild(gutter);
+          const sum = h('span', 'ag-commit-summary');
+          const subj = h('span', 'ag-commit-subject'); subj.textContent = r.s; sum.appendChild(subj);
+          if (r.refs) {
+            const rs = h('span', 'ag-commit-refs');
+            for (const ref of r.refs) { const chip = h('span', ref.c); chip.textContent = ref.n; rs.appendChild(chip); }
+            sum.appendChild(rs);
+          }
+          el.appendChild(sum);
+          const au = h('span', r.mine ? 'ag-commit-author is-mine' : 'ag-commit-author'); au.textContent = r.a; el.appendChild(au);
+          const tm = h('span', 'ag-commit-time'); tm.textContent = r.t; el.appendChild(tm);
+          sc.appendChild(el);
+        });
+        card.appendChild(sc);
+        wrap.appendChild(card);
+        return wrap;
+      }
+
+      // D235 密集段：merge 训练逐行开道（消息逐行右移贴新线）→ 八爪鱼铺满最宽
+      // （位移 0）→ 侧道逐条收敛（消息逐级回退贴主干）。起点跟本行的线，不跟块深。
+      const D = (id, parents, s, a, t, extra) => Object.assign({ id, parents, s, a, t }, extra || {});
+      const ROWS_DENSE = [
+        D('M9', ['M8', 'X1'], "Merge branch 'feat/ref-chips'", 'lead', '2026-12-19 19:06', { cur: true, mine: true, refs: [{ c: 'ag-ref-chip is-current', n: 'HEAD -> main' }] }),
+        D('M8', ['M7', 'W1'], "Merge branch 'fix/row-clip'", 'lisi', '2026-12-19 18:58'),
+        D('M7', ['M6', 'V1'], "Merge branch 'feat/author-col'", 'wangwu', '2026-12-19 18:52'),
+        D('M6', ['M5', 'U1'], "Merge branch 'perf/virtual-list'", 'zhangsan', '2026-12-19 18:47'),
+        D('M5', ['M4', 'T1'], "Merge branch 'fix/dpi-175'", 'lisi', '2026-12-19 18:40'),
+        D('M4', ['M3', 'S1'], "Merge branch 'feat/lane-pitch'", 'lead', '2026-12-19 18:31', { mine: true }),
+        D('OCT', ['M3', 'R1', 'R2', 'R3'], 'Merge 6 branches：发布列车（八爪鱼）', 'release', '2026-12-18 23:40', { refs: [{ c: 'ag-ref-chip is-tag', n: 'v1.5.0-rc1' }] }),
+        D('R3', ['M3'], 'rc 说明与升级注意事项', 'lisi', '2026-12-18 22:58'),
+        D('R2', ['M3'], 'i18n：补齐 ja_JP 缺项', 'sato', '2026-12-18 22:40'),
+        D('R1', ['M3'], '图标对齐：光栅化实测收口', 'zhangsan', '2026-12-18 22:31'),
+        D('S1', ['M3'], '泳道节距 16px：对盘 IDEA 实测', 'lead', '2026-12-18 22:10', { mine: true }),
+        D('T1', ['M3'], '175% DPI 下行盒裁字修复', 'lisi', '2026-12-18 21:58'),
+        D('U1', ['M3'], '虚拟滚动：窗口外行盒不挂载', 'zhangsan', '2026-12-18 21:45'),
+        D('V1', ['M3'], '作者列独立 token', 'wangwu', '2026-12-18 21:32'),
+        D('W1', ['M3'], '高 DPI 截图复现步骤归档', 'sato', '2026-12-18 21:20'),
+        D('X1', ['M3'], 'ref chip 纯文字化收尾', 'lead', '2026-12-18 21:05', { mine: true }),
+        D('M3', ['M2'], 'ref 与主题色对齐：本地紫 / 远程青绿', 'lisi', '2026-12-18 20:44'),
+        D('M2', ['M1'], 'gutter 按实际道数收窄', 'lead', '2026-12-18 20:30', { mine: true }),
+        D('M1', [], 'initial commit', 'zhangsan', '2026-12-14 08:12'),
+      ];
+
+      const root = document.getElementById('d232-demo');
+      const lead = h('p', 'lead-note');
+      lead.textContent = 'D232/D235/D236 效果预览 — 真实 tokens.css / app.css / lib/graph.ts / lib/logColumns.ts 渲染（提交数据为合成）。D235：每行消息左缘贴本行自己的图形右缘（负 margin 挪进 gutter 空出的死区）。D236：时间列固定格式 YYYY-MM-DD HH:mm（不再有「几分钟之前」），作者↔时间间距 4px→8px→16px（D239 再加宽）。真实应用界面在 / ，其数据仍走真实后端。';
+      root.appendChild(lead);
+      root.appendChild(section('线性主干（1 条泳道）— 泳道带收窄到 14px，消息零位移', 'gutter = gutterWidth(1) = 14px，本行即最宽行 → messageIndent = 0（恒等式：messageIndent(row, gutterWidth(laneCount(row))) ≡ 0）。作者↔时间字形间距 16px（D232 贴 4px → D236 8px → D239 16px）。', ROWS_LINEAR));
+      root.appendChild(section('合并历史（4 条泳道）— 消息不再走阶梯，改贴本行图缘', 'gutter = gutterWidth(4) = 62px；每行让出本行没画的每条道 × 16px：铺满 4 道的行位移 0，纯主干行 −48px 贴回自己的线。D226/D228 的等差阶梯已被逐行实测推翻（D235）。', ROWS_MERGE));
+      {
+        const denseLay = advanceGraphLayout(EMPTY_GRAPH_LAYOUT, ROWS_DENSE.map((r) => ({ id: r.id, parents: r.parents })));
+        const denseLanes = Math.max(...denseLay.layouts.map((row) => laneCount(row)));
+        const denseGw = gutterWidth(denseLay.maxLaneCount);
+        root.appendChild(section(
+          `密集 merge（${denseLanes} 条泳道）— 开道逐行右移、收敛逐级回退，起点永远是本行的线`,
+          `gutter = gutterWidth(${denseLay.maxLaneCount}) = ${denseGw}px。merge 训练逐行开道：消息逐行 +16px 跟新线；八爪鱼行铺满泳道 → 位移 0；侧道逐条闭合：消息逐级回退贴主干墨缘+5px。merge 行淡显 = 应用默认（D218 mergeCommits 关 → is-dimmed），非新类名。`,
+          ROWS_DENSE,
+        ));
+      }
+    </script>
+  </body>
+</html>

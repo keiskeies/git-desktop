@@ -1,0 +1,351 @@
+/*
+ * Region rows of the 3-way staging editor (DESIGN.md 2.11.2 「Compare HEAD, Staged
+ * and Local Versions」, 2.9.1 行级暂存的进阶). Values come from
+ * ../theme/tokens.css only, with the one exception spelled out under
+ * 「vertical budget」 below — this file invents no number.
+ *
+ * The layout is a grid of REGIONS, not three continuous panes. That choice is
+ * what the rest of this file follows from:
+ *
+ * - The write is addressed by region (the engine takes one decision per region),
+ *   so a region is the unit the user must be able to point at. Three continuous
+ *   panes make the eye pair lines across panes by height, which the aligner
+ *   never promised: two regions separated by unchanged context are adjacent here
+ *   even when they are 200 lines apart in the file.
+ * - The invariant the whole tool exists to hold is 「what the middle column shows
+ *   is what the write stages」, so each row's middle cell IS the write's operand,
+ *   in the row that carries that write's buttons.
+ * - Row-per-region keeps the row count equal to the engine's partition, which is
+ *   what the header count reads out; a continuous pane has no row count to agree
+ *   with.
+ */
+
+/* Vertical budget. The region list is the primary surface of this dialog, so it
+   keeps the majority of the window: 56vh. That share is the one choice in this
+   file, and everything else in it follows by arithmetic at the smallest supported
+   window, which DESIGN.md:1255 fixes at 700px tall: 700 × 0.56 = 392px of list,
+   which at the 18px --ag-diff-row-h (D233) is 21 whole code lines — the row cap on
+   `.ag-3way-pre` and `.ag-3way-mid`. The remaining 44% holds what must stay visible
+   beside the list at that window size: antd's 100px modal top offset, the modal
+   title, this dialog's toolbar (--ag-toolbar-h), the hint line under it, the
+   footer with its chord hint, and antd's own header/footer padding. A share chosen
+   any smaller would push the footer out of the minimum window; any larger would
+   make the toolbar and hint scroll away, and the hint is the sentence that tells
+   the user the local file is safe. */
+.ag-3way-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-2);
+  min-height: 0;
+}
+
+.ag-3way-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  /* --ag-toolbar-h: the same toolbar strip height the diff viewer and the
+     conflict editor use, so the row of controls does not change height from one
+     surface to the next. */
+  height: var(--ag-toolbar-h);
+  flex: none;
+}
+
+/* The two explanatory lines (「编辑中间列后再暂存…」 and the chord hint). Mono is
+   wrong here — they are prose, not file content — so they take the default UI font
+   and the secondary colour, the same voice `.ag-conflict-counter` (app.css) uses
+   for explanatory text in a three-pane modal. */
+.ag-3way-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  color: var(--ag-text-secondary);
+  min-width: 0;
+}
+
+.ag-3way-count {
+  color: var(--ag-text-secondary);
+  white-space: nowrap;
+  /* A flex item of the fixed-height toolbar: with the default min-width:auto a
+     nowrap count refuses to shrink and pushes the controls past the window
+     instead. min-width:0 lets it yield, and the ellipsis is what the inflated
+     locale (DESIGN.md 4.9) leaves behind — the pending count is a live readout,
+     so losing a few tail characters beats losing the Stage button. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ag-3way-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  color: var(--ag-text-secondary);
+  /* The Switch is the control and the text is its label, so they are wrapped in a
+     real `<label>`: clicking the words toggles it, and the accessible name of the
+     checkbox is the words rather than nothing. */
+  white-space: nowrap;
+}
+
+/* The toggle's label text yields to the toolbar the same way the count does —
+   clipped with an ellipsis in its own box — while the child selector keeps the
+   Switch itself whole; the same shape as `.ag-reflog-row > span` (app.css). */
+.ag-3way-toggle > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The scroll box and the grid are the same element: useListNav puts its single
+   tab stop on the element that scrolls and reads the row height off
+   `container.children[first]`, so any wrapper between the two would make the
+   paging measure a box instead of a row (lib/useListNav.ts header). */
+.ag-3way-regions {
+  display: block;
+  overflow: auto;
+  max-height: 56vh;
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+}
+
+/* Columns: three equal content cells plus the action column. Equal thirds comes
+   from `.ag-conflict-columns` (app.css) rather than a new ratio — a middle cell
+   wider than its neighbours would be the right call only if typing there needed
+   more room than reading either side does, and at the 1100px minimum window every
+   cell is already at the narrow end of usable. The action column is `auto` and
+   now locale-independent: the arrow pair (`.ag-3way-arrows`) is two fixed
+   `--ag-icon-btn-size` targets, where the verb buttons it replaced were as wide
+   as the longest translated word. */
+.ag-3way-row,
+.ag-3way-head {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: start;
+  gap: var(--ag-space-2);
+}
+
+.ag-3way-head {
+  /* Sticky so the column meanings survive scrolling: the reading order (staged →
+     to stage → local) is the thing that makes the middle obviously the editable
+     one, and losing it halfway down a long file loses the tool's whole affordance.
+     The background must be opaque for that to work over scrolled content. */
+  position: sticky;
+  top: 0;
+  z-index: var(--ag-z-head);
+  padding: var(--ag-space-1) var(--ag-space-2);
+  background: var(--ag-panel-bg);
+  border-bottom: 1px solid var(--ag-border);
+  color: var(--ag-text-secondary);
+  /* The pane-title voice of `.ag-conflict-pane-title` (app.css): 11px,
+     uppercase, tracked — this app's label dialect for "this is a column name". */
+  font-size: var(--ag-font-size-xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ag-3way-row {
+  padding: var(--ag-space-2);
+  border-bottom: 1px solid var(--ag-border);
+}
+
+.ag-3way-row:last-child {
+  border-bottom: none;
+}
+
+.ag-3way-row:hover {
+  background: var(--ag-hover-bg);
+}
+
+/* A row whose middle cell already equals the staged content is the row the write
+   will skip. It is dimmed rather than hidden — hiding would make the partition
+   disagree with the engine's `actionable` count in two different ways (the toggle
+   「显示未变更区域」 already owns the "hide the unchanged" job, and this is not that).
+   0.7 is the app's secondary-emphasis step (`.ag-shortcut-hint` and
+   `.ag-tooltip-shortcut`, both `opacity: 0.7` in app.css), so a dimmed row here reads at the same
+   weight as a hint everywhere else. */
+.ag-3way-row.is-noop {
+  opacity: 0.7;
+}
+
+.ag-3way-cell {
+  min-width: 0;
+}
+
+.ag-3way-cell-tag {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  margin-top: var(--ag-space-1);
+  color: var(--ag-text-secondary);
+  /* 11px, the app's label step (`.ag-shortcut-hint`, app.css): this is a
+     control's label, not body copy. */
+  font-size: var(--ag-font-size-xs);
+}
+
+/* Code voice, line box, and the same trailing-newline vocabulary as the diff
+   view: these are three readings of file content, so they read as the diff reads. */
+.ag-3way-pre,
+.ag-3way-mid {
+  width: 100%;
+  margin: 0;
+  box-sizing: border-box;
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-code);
+  line-height: var(--ag-diff-row-h);
+  /* One code line of horizontal inset: enough to separate the text from the cell
+     edge, small enough that the ~350px cell still holds the same characters the
+     diff view holds at the same window width. */
+  padding: 0 var(--ag-space-1);
+  /* The cap, not a height: a region is exactly as tall as its own lines, which is
+     what keeps 「what the middle shows」 equal to 「what the write sends」 for a
+     one-line region. The cap is the 21 lines the list fits at the minimum window
+     (see 「Vertical budget」); past that a side scrolls in its own box rather than
+     pushing the neighbouring regions off screen. */
+   max-height: calc(var(--ag-diff-row-h) * 21);
+  overflow: auto;
+  white-space: pre;
+  color: var(--ag-text-primary);
+}
+
+.ag-3way-pre {
+  /* The read-only sides get the conflict pane's inset treatment
+     (`.ag-conflict-pane`, app.css) including its `--ag-app-bg` fill, so the
+     two editable cells read as the odd ones out by taking the card's own white.
+     The difference between "you can type here" and "this is a version you are
+     reading" is carried by the surface colour alone in the calm case, which is why
+     the two tints below are never the *only* signal. */
+  background: var(--ag-app-bg);
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  padding-top: var(--ag-space-1);
+  padding-bottom: var(--ag-space-1);
+}
+
+.ag-3way-mid {
+  /* Resize is off rather than vertical: the row's height is already the region's
+     line count, and a drag handle inside a grid cell invites the user to fight a
+     layout that is supposed to tell them something. */
+  resize: none;
+  min-height: var(--ag-diff-row-h);
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  background: var(--ag-panel-bg);
+  color: var(--ag-text-primary);
+  padding-top: var(--ag-space-1);
+  padding-bottom: var(--ag-space-1);
+}
+
+/* Two independent facts about the middle cell, on two independent channels.
+ *
+ * 「将暂存」 (this write will move bytes) is a border in the accent colour: 5.9 makes
+ * accent the voice of the primary action, and this is that action awaiting its
+ * button. The diff view's green is deliberately *not* reused — green there means
+ * "added line", and this cell also holds context lines, so borrowing it would put
+ * two meanings on one colour in two adjacent surfaces.
+ *
+ * "you edited this region" is a fill, so a row can be both at once and stay
+ * readable. The 12%-over-panel tint is a copy of the app's accent-tinted fill
+ * (`.ag-log-live-update-warn`, app.css), and neither channel is alone: the row also says it in words. */
+.ag-3way-row.is-changed .ag-3way-mid {
+  border-color: var(--ag-accent);
+}
+
+.ag-3way-row.is-editing .ag-3way-mid {
+  background: color-mix(in srgb, var(--ag-accent) 12%, var(--ag-panel-bg));
+}
+
+.ag-3way-side {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--ag-space-1);
+  /* The action column is the row's only interactive column outside the middle
+     cell, and it must not shrink when a locale's verb is long: `auto` in the grid
+     template plus this min gives the buttons their own width and lets the three
+     content cells absorb the squeeze, which is what `minmax(0, 1fr)` is for. */
+  min-width: max-content;
+}
+
+/* IDEA's adopt arrow pair (DESIGN.md 2.3), beside the row's other readouts. The
+   two arrows sit side by side rather than stacked, because they are one choice
+   between two sides: stacked they read as two independent actions, side by side
+   the LEFT-pointing and RIGHT-pointing glyph is the whole comparison. Each arrow
+   starts from the column it takes content FROM (the left/staged column points
+   ←, the right/local column points →), which is what makes the direction legible
+   without words. */
+.ag-3way-arrows {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ag-space-1);
+}
+
+/* The two per-row readouts share the app's 11px label step (`.ag-shortcut-hint`,
+   app.css): they qualify the row, they are not its content. */
+.ag-3way-kind {
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-xs);
+  /* Two lines rather than an ellipsis: the kind badge is the whole reason one row
+     has buttons and the next does not, so truncating it removes the explanation
+     it exists to give. */
+  white-space: normal;
+  text-align: right;
+}
+
+.ag-3way-state {
+  font-size: var(--ag-font-size-xs);
+  text-align: right;
+  color: var(--ag-text-primary);
+}
+
+/* 「已暂存」 is the absence of the action, so it takes the label colour; 「将暂存」 is the
+   action's own statement and keeps primary weight. Same fact, two weights, no
+   colour needed. */
+.ag-3way-state.is-noop {
+  color: var(--ag-text-secondary);
+}
+
+/* Trailing-newline marker. Mono because it quotes a property of the file's bytes
+   (`git diff` prints it in the same voice), and secondary because it is a
+   qualifier on the cell, never the reason to open the row. */
+.ag-3way-no-newline {
+  margin-top: var(--ag-space-1);
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-code);
+  color: var(--ag-text-secondary);
+}
+
+/* Per-region ancestor disclosure. It is a block under the middle cell rather
+   than a fourth column: a fourth column would break the 「左 / 中 / 右」 reading that
+   makes the middle obviously the editable one, and at the 1100px minimum window
+   four code cells are unreadable (DESIGN.md:1255). */
+.ag-3way-base {
+  margin-top: var(--ag-space-1);
+}
+
+.ag-3way-empty {
+  padding: var(--ag-space-4);
+}
+
+/* The load-failure strip. Its fill is the conflict band (`.ag-conflict-banner`,
+   app.css) because a
+   file this dialog cannot read is the same class of news the conflict rows carry:
+   "these versions are not settled, and here is the one action that helps". It is a
+   row so the recovery button sits beside the sentence rather than under it — the
+   sentence exists to be acted on. */
+.ag-3way-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-2);
+  padding: var(--ag-space-2) var(--ag-space-3);
+  border: 1px solid var(--ag-border);
+  border-radius: var(--ag-radius);
+  background: color-mix(in srgb, var(--ag-status-conflict) 16%, var(--ag-panel-bg));
+  color: var(--ag-text-primary);
+}
+
+.ag-3way-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-2);
+}
