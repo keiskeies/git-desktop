@@ -35,6 +35,46 @@ in CI:
 - Credential handling that never writes secrets to disk
 - Release gating docs for what CI cannot observe (see `docs/`)
 
+## Interface
+
+The layout follows the IDEA Git tool window: Commit tool window on the left,
+a diff viewer in the center, the Git Log tool window at the bottom, and a status
+bar below everything.
+
+![Main window](assets/screenshots/main.png)
+
+### Commit tool window (left)
+
+The changelist tree groups staged / unstaged / untracked files, with per-file
+inclusion checkboxes, rollback and stash in the toolbar, and an amend toggle,
+commit-message history and AI message generation next to the commit button.
+
+![Commit panel](assets/screenshots/commit-panel.png)
+
+### Diff viewer (center)
+
+Side-by-side and unified views, word-level highlighting, hunk navigation,
+per-hunk inclusion in the next commit, in-place editing, three-way conflict
+resolution and image diff. The breadcrumb bar jumps between path segments.
+
+![Diff viewer](assets/screenshots/diff-view.png)
+
+### Git Log (bottom)
+
+Branch tree on the left (local / remote / tags), virtualized commit list with a
+graph rail, ref/author/date/path filters and hash search, and a commit-detail
+pane with the changed-file tree. Tabs alongside cover Stash, Worktrees,
+Submodules and LFS.
+
+![Git log](assets/screenshots/log-graph.png)
+
+### Settings
+
+Appearance (theme, language, scale, font size, density, contrast), Git behavior,
+diff options, external tools, update channel, privacy and per-repository
+overrides. Credentials are never written to disk.
+
+![Settings](assets/screenshots/settings.png)
 ## Requirements
 
 - Rust (see `rust-toolchain.toml`) with the MSVC toolchain on Windows

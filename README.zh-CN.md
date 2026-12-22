@@ -32,6 +32,42 @@
 - 凭据不落盘的凭据处理
 - CI 无法观察的发布把关流程见 `docs/`
 
+## 界面
+
+布局遵循 IDEA Git 工具窗口：左侧 Commit 工具窗口、中央 Diff 查看器、
+底部 Git 日志工具窗口，最下方是状态栏。
+
+![主窗口](assets/screenshots/main.png)
+
+### Commit 工具窗口（左侧）
+
+变更树按已暂存 / 未暂存 / 未跟踪分组，支持按文件勾选纳入提交；
+工具栏提供回滚、Stash 等操作；底部有修补上次提交（Amend）、提交信息历史与
+AI 生成提交信息。
+
+![提交面板](assets/screenshots/commit-panel.png)
+
+### Diff 查看器（中央）
+
+双栏 / 统一视图、单词级高亮、差异块导航、按 hunk 勾选纳入下次提交、
+就地编辑、三方冲突解决与图片对比；面包屑栏可快速跳转路径段。
+
+![差异查看器](assets/screenshots/diff-view.png)
+
+### Git 日志（底部）
+
+左侧分支树（本地 / 远程 / 标签），虚拟化提交列表带图形轨道，支持
+ref / 作者 / 日期 / 路径过滤与哈希搜索；右侧提交详情面板展示变更文件树。
+旁边页签覆盖贮藏、工作区、子模块与 LFS。
+
+![Git 日志](assets/screenshots/log-graph.png)
+
+### 设置
+
+外观（主题、语言、缩放、字号、密度、对比度）、Git 行为、Diff 选项、
+外部工具、更新通道、隐私与本仓库覆盖设置。凭据永不落盘。
+
+![设置](assets/screenshots/settings.png)
 ## 环境要求
 
 - Rust（见 `rust-toolchain.toml`），Windows 上使用 MSVC 工具链
