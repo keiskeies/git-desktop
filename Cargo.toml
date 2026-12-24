@@ -17,7 +17,7 @@ specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 gix = { version = "0.66", features = ["status"] }
-gix-status = "0.13"
+gix-status = "0.38"
 git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
 notify = "9.0"
 encoding_rs = "0.8"
