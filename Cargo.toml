@@ -16,7 +16,7 @@ thiserror = "2.0"
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-gix = { version = "0.66", features = ["status"] }
+gix = { version = "0.91", features = ["status"] }
 gix-status = "0.13"
 git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
 notify = "9.0"
