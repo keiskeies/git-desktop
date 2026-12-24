@@ -502,6 +502,9 @@ pub fn discover() -> Option<PathBuf> {
     if spawnable(Path::new("git")) {
         return None;
     }
+    // The well-known install locations below are Windows-only, so on other
+    // platforms this vector stays empty and never needs mutation.
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut candidates: Vec<PathBuf> = Vec::new();
     #[cfg(windows)]
     {
@@ -10372,7 +10375,14 @@ mod tests {
         let fixture = Fixture::new();
         fixture.write(".git/if-match.conf", "[core]\n editor = IFEDITOR\n");
         fixture.write(".git/if-no-match.conf", "[core]\n pager = NOPAGER\n");
-        let dir = fixture.path().to_string_lossy().replace('\\', "/");
+        // Build the condition from git's own view of the repository. On Windows
+        // `tempfile` hands back an 8.3 short name (e.g. `RUNNER~1`) for Temp, but
+        // includeIf gitdir matching compares against the canonical path git
+        // resolves; the short spelling never equals it, so the include is
+        // skipped by git itself before the audit sees any entries.
+        let dir = fixture
+            .git(&["rev-parse", "--show-toplevel"])
+            .replace('\\', "/");
         fixture.git(&[
             "config",
             "--local",
@@ -10387,7 +10397,11 @@ mod tests {
         ]);
         let report = fixture.cli().trust_report().expect("trust report");
         assert!(report.is_restricted());
-        assert!(report.executable_keys.contains(&"core.editor".to_string()));
+        assert!(
+            report.executable_keys.contains(&"core.editor".to_string()),
+            "core.editor missing from {:?}",
+            report.executable_keys
+        );
         assert!(!report.executable_keys.contains(&"core.pager".to_string()));
         assert!(report
             .executable_keys

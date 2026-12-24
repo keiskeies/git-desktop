@@ -1235,6 +1235,18 @@ export type CommitOptionsDto_Deserialize = {
 	 *  opinion", so the settings page and the panel would both be authoritative.
 	 */
 	sign?: boolean | null,
+	/**
+	 *  Paths the caller selected through their STAGED row only (D1, the commit
+	 *  scope defect). The write lane must take the index entry as-is for these
+	 *  paths and never re-stage them from the working tree: a file with both a
+	 *  staged and an unstaged change (`MM a.txt`) is committed from the index,
+	 *  and the unstaged half stays in the work tree.
+	 * 
+	 *  Absent means the legacy path-list semantics (every selected path is
+	 *  staged from the work tree first), so a caller that has not adopted the
+	 *  stage-aware selection — including an older UI bundle — keeps behaving
+	 *  exactly as before.
+	 */
 	stagedOnly?: string[] | null,
 };
 
@@ -1259,6 +1271,18 @@ export type CommitOptionsDto_Serialize = {
 	 *  opinion", so the settings page and the panel would both be authoritative.
 	 */
 	sign?: boolean,
+	/**
+	 *  Paths the caller selected through their STAGED row only (D1, the commit
+	 *  scope defect). The write lane must take the index entry as-is for these
+	 *  paths and never re-stage them from the working tree: a file with both a
+	 *  staged and an unstaged change (`MM a.txt`) is committed from the index,
+	 *  and the unstaged half stays in the work tree.
+	 * 
+	 *  Absent means the legacy path-list semantics (every selected path is
+	 *  staged from the work tree first), so a caller that has not adopted the
+	 *  stage-aware selection — including an older UI bundle — keeps behaving
+	 *  exactly as before.
+	 */
 	stagedOnly?: string[],
 };
 

@@ -30,9 +30,20 @@ use git_core::api::{
 };
 use git_core::app::router::RepoRouter;
 use git_core::app::{DetectorFactory, ReadFactory, ReadFallbackFactory, SyncFactory, WriteFactory};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+
+/// Make a file symlink; `false` when the platform or process token refused.
+fn make_file_symlink(target: &Path, link: &Path) -> bool {
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(target, link).is_ok();
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link).is_ok();
+    #[cfg(not(any(windows, unix)))]
+    let made = false;
+    made
+}
 
 struct Fixture {
     _dir: tempfile::TempDir,
@@ -774,7 +785,7 @@ fn a_file_that_appeared_as_a_symlink_after_the_read_is_not_followed() {
     assert_eq!(parts.token, None);
 
     let link = fixture.root.join("link.txt");
-    let made = std::os::windows::fs::symlink_file(fixture.root.join("real.txt"), &link).is_ok();
+    let made = make_file_symlink(&fixture.root.join("real.txt"), &link);
     if !made {
         // Same withheld-privilege skip as the fsread and git2 symlink tests: on a
         // machine without the developer-mode right there is no symlink to test with.
@@ -1243,7 +1254,7 @@ fn a_symlink_on_read_is_refused_rather_than_read_through() {
     let fixture = Fixture::new();
     fixture.write_bytes("real.txt", b"target bytes\n");
     let link = fixture.root.join("link.txt");
-    let made = std::os::windows::fs::symlink_file(fixture.root.join("real.txt"), &link).is_ok();
+    let made = make_file_symlink(&fixture.root.join("real.txt"), &link);
     if !made {
         return;
     }

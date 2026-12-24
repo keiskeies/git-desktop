@@ -359,6 +359,17 @@ mod tests {
         }
     }
 
+    /// Make a file symlink; `false` when the platform or process token refused.
+    fn make_file_symlink(target: &Path, link: &Path) -> bool {
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(target, link).is_ok();
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(target, link).is_ok();
+        #[cfg(not(any(windows, unix)))]
+        let made = false;
+        made
+    }
+
     #[test]
     fn an_ordinary_path_joins_under_the_root() {
         let scratch = Scratch::new("join");
@@ -526,7 +537,7 @@ mod tests {
         scratch.write("real.txt", b"target");
         let link = scratch.0.join("link.txt");
         let target = scratch.0.join("real.txt");
-        let made = std::os::windows::fs::symlink_file(&target, &link).is_ok();
+        let made = make_file_symlink(&target, &link);
         if !made {
             // Creating a symlink needs a privilege Windows may withhold; the test
             // would then assert nothing, so say so by skipping rather than passing.
@@ -579,7 +590,7 @@ mod tests {
         );
         let link = scratch.0.join("link.txt");
         let target = scratch.0.join("sub/inside.txt");
-        let made = std::os::windows::fs::symlink_file(&target, &link).is_ok();
+        let made = make_file_symlink(&target, &link);
         if !made {
             // Same withheld-privilege skip as the symlink test above.
             return;

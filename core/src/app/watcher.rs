@@ -293,12 +293,15 @@ impl WatchFailure {
         match errno {
             #[cfg(target_os = "linux")]
             Some(ENOSPC_LINUX) => Self::LimitReached,
-            // Windows has no per-directory watch quota: ReadDirectoryChangesW
-            // reports an undersized or overflowed *buffer* as
-            // ERROR_NOTIFY_ENUM_DIR, which is the Overflow path, not a failure
-            // to watch. Other errnos (access denied, invalid handle) are not
-            // relieved by polling either.
-            #[cfg(not(target_os = "linux"))]
+            // Every other errno is not relieved by polling. On Windows there
+            // is no per-directory watch quota: ReadDirectoryChangesW reports an
+            // undersized or overflowed *buffer* as ERROR_NOTIFY_ENUM_DIR, which
+            // is the Overflow path, not a failure to watch. No other errno
+            // (access denied, invalid handle, or a Linux errno other than
+            // ENOSPC) becomes watchable by starting a polling loop, so they all
+            // land here. This arm must be unconditional: under
+            // `cfg(target_os = "linux")` a `cfg(not(...))`-gated arm would leave
+            // every errno besides ENOSPC unmatched and the crate unbuildable.
             Some(_) => Self::Failed,
             None => Self::Failed,
         }

@@ -6303,8 +6303,13 @@ mod tests {
         let fixture = Fixture::new();
         fixture.write("real.txt", "target bytes\n");
         let link = fixture.path().join("link.txt");
-        let made =
-            std::os::windows::fs::symlink_file(fixture.path().join("real.txt"), &link).is_ok();
+        let target = fixture.path().join("real.txt");
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&target, &link).is_ok();
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&target, &link).is_ok();
+        #[cfg(not(any(windows, unix)))]
+        let made = false;
         if !made {
             // Same withheld-privilege skip as the fsread symlink tests.
             return;
