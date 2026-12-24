@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Supply-chain advisory gate for ai-git.
+ * Supply-chain advisory gate for git-desktop.
  *
  * Runs (or consumes the JSON output of) cargo audit and npm audit, then requires every
  * reported vulnerability to be present in audit-baseline.json with a named owner, a

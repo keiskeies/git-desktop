@@ -284,5 +284,5 @@ jobs:
           case "${GITHUB_REF_NAME}" in
             *-*) flags+=(--prerelease) ;;
           esac
-          gh release create "$GITHUB_REF_NAME" "${assets[@]}" "${flags[@]}" --title "ai-git ${GITHUB_REF_NAME}"
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" "${flags[@]}" --title "git-desktop ${GITHUB_REF_NAME}"
           echo "Created a DRAFT release. Run docs/manual-smoke-checklist.md groups A and B on these assets before publishing."

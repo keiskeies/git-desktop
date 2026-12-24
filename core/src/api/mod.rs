@@ -4519,7 +4519,7 @@ pub enum RepoCommand {
     /// per-repository cancel to one repository, and a clone has none — reporting one
     /// here would be a fabricated `repo=` for a repository that may never be created.
     ///
-    /// `url` is what the user (or `ai-git clone <url>`, 2.13.4) named, not what git will
+    /// `url` is what the user (or `git-desktop clone <url>`, 2.13.4) named, not what git will
     /// contact: the adapter applies the same `insteadOf` resolution a clone would
     /// (measured to work outside any repository — `.tmp/r98-hostkey`, T1/T2), so the
     /// dialog cannot offer a fingerprint for a host the clone will not connect to. The

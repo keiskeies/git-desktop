@@ -34,7 +34,7 @@ mkdir -p "$OUT_DIR"
 # suffix when the caller did not type it.
 if [ ! -x "$BENCH" ] && [ -x "$BENCH.exe" ]; then BENCH="$BENCH.exe"; fi
 if [ ! -x "$BENCH" ]; then
-  echo "run-nightly-bench: FAIL $BENCH not built (cargo build --release -p ai-git-bench first)" >&2
+  echo "run-nightly-bench: FAIL $BENCH not built (cargo build --release -p git-desktop-bench first)" >&2
   exit 1
 fi
 

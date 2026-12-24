@@ -123,7 +123,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       - name: Build bench
-        run: cargo build --release -p ai-git-bench
+        run: cargo build --release -p git-desktop-bench
       - name: 'Status (100k files, hot): < 2s — DESIGN.md 3 row measured directly'
         run: ./target/release/bench status 100000
       - name: 'Log page proxy for "Log 滚动 60fps": 1000-row fetch over 1M commits < 100ms'
@@ -177,7 +177,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       - name: Build bench
-        run: cargo build --release -p ai-git-bench
+        run: cargo build --release -p git-desktop-bench
       # "空闲内存 RSS | 打开仓库、无操作 | < 150MB": spawns a child that opens one
       # repo and paints one snapshot, then reads its D37 counter from outside
       # via /proc/<pid>/statm. On Linux the counter always exists, so exit 1

@@ -1,14 +1,14 @@
 [package]
-name = "ai-git-app"
+name = "git-desktop-app"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "ai-git desktop client (Tauri shell)"
+description = "git-desktop desktop client (Tauri shell)"
 
 [[bin]]
-name = "ai-git-app"
+name = "git-desktop-app"
 path = "src/main.rs"
 
 [build-dependencies]

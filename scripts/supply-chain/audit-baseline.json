@@ -12,7 +12,7 @@
       "severity": "vulnerability",
       "patched": ">=0.12.0",
       "owner": "@keiskeies",
-      "reason": "Transitive via the gitoxide/gix stack (gix 0.72 line). Upgrading gix-date alone is blocked by the dated gix major; the gix-series bump is a separate dependency-upgrade change outside P1-2 (lockfile/registry hardening). Not reachable from ai-git input: TimeBuf::as_str is parsing helper code; no direct call from our crates.",
+      "reason": "Transitive via the gitoxide/gix stack (gix 0.72 line). Upgrading gix-date alone is blocked by the dated gix major; the gix-series bump is a separate dependency-upgrade change outside P1-2 (lockfile/registry hardening). Not reachable from git-desktop input: TimeBuf::as_str is parsing helper code; no direct call from our crates.",
       "tracking": "Upgrade the gix/gitoxide family together with the P1-2 follow-up dependency PR; drop this entry when gix-date >= 0.12.0 appears in Cargo.lock.",
       "expires": "2027-03-31"
     },
@@ -25,7 +25,7 @@
       "severity": "vulnerability",
       "patched": ">=0.41.0",
       "owner": "@keiskeies",
-      "reason": "Transitive via the same gix 0.72 line; the fix ships in gix-features 0.41 which requires a coordinated gix-series upgrade. ai-git uses gix for local repository reads; SHA-1 collision-resistant hashing is not a threat model requirement here (README/SECURITY scope: repository read paths).",
+      "reason": "Transitive via the same gix 0.72 line; the fix ships in gix-features 0.41 which requires a coordinated gix-series upgrade. git-desktop uses gix for local repository reads; SHA-1 collision-resistant hashing is not a threat model requirement here (README/SECURITY scope: repository read paths).",
       "tracking": "Upgrade the gix family in the P1-2 follow-up dependency PR; drop this entry when gix-features >= 0.41.0.",
       "expires": "2027-03-31"
     },
@@ -38,7 +38,7 @@
       "severity": "vulnerability",
       "patched": ">=0.17.0",
       "owner": "@keiskeies",
-      "reason": "Transitive via gix 0.72. ai-git performs read-only repository operations through gix; it does not use gix-worktree-state's checkout path for writes (write paths go through the system git lane). The world-writable permission issue is therefore not reachable in current ai-git flows.",
+      "reason": "Transitive via gix 0.72. git-desktop performs read-only repository operations through gix; it does not use gix-worktree-state's checkout path for writes (write paths go through the system git lane). The world-writable permission issue is therefore not reachable in current git-desktop flows.",
       "tracking": "Upgrade the gix family in the P1-2 follow-up dependency PR; drop this entry when gix-worktree-state >= 0.17.0.",
       "expires": "2027-03-31"
     },
@@ -51,7 +51,7 @@
       "severity": "vulnerability",
       "patched": ">=1.0.157",
       "owner": "@keiskeies",
-      "reason": "serde_json 1.0.154 is pinned by the current lock; a patch bump is pending the next lockfile refresh (P1-2 deliberately changed only registry hosts, not versions, to keep the license/NOTICE inventory stable). ai-git does not deserialize untrusted JSON into serde_json::value::RawValue from a Map.",
+      "reason": "serde_json 1.0.154 is pinned by the current lock; a patch bump is pending the next lockfile refresh (P1-2 deliberately changed only registry hosts, not versions, to keep the license/NOTICE inventory stable). git-desktop does not deserialize untrusted JSON into serde_json::value::RawValue from a Map.",
       "tracking": "Run cargo update -p serde_json (expect >=1.0.157) in the dependency PR, then drop this entry.",
       "expires": "2027-03-31"
     },
@@ -64,7 +64,7 @@
       "severity": "vulnerability",
       "patched": ">=1.0.157",
       "owner": "@keiskeies",
-      "reason": "Same pending serde_json patch bump as RUSTSEC-2026-0649; not committed in P1-2 because changing versions would also change the generated license inventory. JSON inputs in ai-git are local config/response payloads, not attacker-controlled recursive documents.",
+      "reason": "Same pending serde_json patch bump as RUSTSEC-2026-0649; not committed in P1-2 because changing versions would also change the generated license inventory. JSON inputs in git-desktop are local config/response payloads, not attacker-controlled recursive documents.",
       "tracking": "Run cargo update -p serde_json (expect >=1.0.157) in the dependency PR, then drop this entry.",
       "expires": "2027-03-31"
     },
@@ -77,7 +77,7 @@
       "severity": "vulnerability",
       "patched": ">=1.0.156",
       "owner": "@keiskeies",
-      "reason": "Same pending serde_json patch bump as the other two serde_json advisories; the affected path is a malformed same-type map key producing an invalid UTF-8 error string, not reachable from ai-git's JSON shapes.",
+      "reason": "Same pending serde_json patch bump as the other two serde_json advisories; the affected path is a malformed same-type map key producing an invalid UTF-8 error string, not reachable from git-desktop's JSON shapes.",
       "tracking": "Run cargo update -p serde_json (expect >=1.0.157) in the dependency PR, then drop this entry.",
       "expires": "2027-03-31"
     },

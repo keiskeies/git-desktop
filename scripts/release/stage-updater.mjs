@@ -100,7 +100,7 @@ function readConfig(options) {
   let config = {};
   if (existsSync(TAURI_CONFIG)) config = JSON.parse(readFileSync(TAURI_CONFIG, 'utf8'));
   const version = options.version ?? config.version;
-  const productName = options.productName ?? config.productName ?? 'ai-git';
+  const productName = options.productName ?? config.productName ?? 'git-desktop';
   if (typeof version !== 'string' || !VERSION_RE.test(version)) {
     throw new StageError('cannot determine a usable version (src-tauri/tauri.conf.json version or --version)');
   }
@@ -222,36 +222,36 @@ export function selfTest() {
       writeFileSync(path + '.sig', sig);
       return path;
     };
-    put('bundles-macos-aarch64/bundle/macos/ai-git.app.tar.gz');
-    put('bundles-macos-x86_64/bundle/macos/ai-git.app.tar.gz');
-    put('bundles-windows-x86_64/nsis/ai-git_0.1.0_x64-setup.exe');
-    put('bundles-windows-x86_64/msi/ai-git_0.1.0_x64_en-US.msi');
-    put('bundles-windows-aarch64/nsis/ai-git_0.1.0_arm64-setup.exe');
-    put('bundles-windows-aarch64/msi/ai-git_0.1.0_arm64_en-US.msi');
-    put('bundles-linux-x86_64/appimage/ai-git_0.1.0_amd64.AppImage');
-    put('bundles-linux-aarch64/appimage/ai-git_0.1.0_aarch64.AppImage');
+    put('bundles-macos-aarch64/bundle/macos/git-desktop.app.tar.gz');
+    put('bundles-macos-x86_64/bundle/macos/git-desktop.app.tar.gz');
+    put('bundles-windows-x86_64/nsis/git-desktop_0.1.0_x64-setup.exe');
+    put('bundles-windows-x86_64/msi/git-desktop_0.1.0_x64_en-US.msi');
+    put('bundles-windows-aarch64/nsis/git-desktop_0.1.0_arm64-setup.exe');
+    put('bundles-windows-aarch64/msi/git-desktop_0.1.0_arm64_en-US.msi');
+    put('bundles-linux-x86_64/appimage/git-desktop_0.1.0_amd64.AppImage');
+    put('bundles-linux-aarch64/appimage/git-desktop_0.1.0_aarch64.AppImage');
     // Everything below must be ignored by the staging step.
-    put('bundles-macos-aarch64/bundle/macos/ai-git_0.1.0_aarch64.dmg');
-    put('bundles-linux-x86_64/deb/ai-git_0.1.0_amd64.deb');
-    put('bundles-linux-x86_64/rpm/ai-git-0.1.0-1.x86_64.rpm');
-    mkdirSync(join(download, 'bundles-macos-aarch64/bundle/macos/ai-git.app'), { recursive: true });
-    writeFileSync(join(download, 'bundles-macos-aarch64/bundle/macos/ai-git.app/Info.plist'), 'x');
+    put('bundles-macos-aarch64/bundle/macos/git-desktop_0.1.0_aarch64.dmg');
+    put('bundles-linux-x86_64/deb/git-desktop_0.1.0_amd64.deb');
+    put('bundles-linux-x86_64/rpm/git-desktop-0.1.0-1.x86_64.rpm');
+    mkdirSync(join(download, 'bundles-macos-aarch64/bundle/macos/git-desktop.app'), { recursive: true });
+    writeFileSync(join(download, 'bundles-macos-aarch64/bundle/macos/git-desktop.app/Info.plist'), 'x');
 
     const out = join(dir, 'out');
     const result = stageUpdater({ dir: download, out, version: '0.1.0' });
     assert.deepEqual(result.staged, [
-      'ai-git_0.1.0_aarch64.AppImage',
-      'ai-git_0.1.0_aarch64.app.tar.gz',
-      'ai-git_0.1.0_amd64.AppImage',
-      'ai-git_0.1.0_arm64-setup.exe',
-      'ai-git_0.1.0_arm64_en-US.msi',
-      'ai-git_0.1.0_x64-setup.exe',
-      'ai-git_0.1.0_x64_en-US.msi',
-      'ai-git_0.1.0_x86_64.app.tar.gz',
+      'git-desktop_0.1.0_aarch64.AppImage',
+      'git-desktop_0.1.0_aarch64.app.tar.gz',
+      'git-desktop_0.1.0_amd64.AppImage',
+      'git-desktop_0.1.0_arm64-setup.exe',
+      'git-desktop_0.1.0_arm64_en-US.msi',
+      'git-desktop_0.1.0_x64-setup.exe',
+      'git-desktop_0.1.0_x64_en-US.msi',
+      'git-desktop_0.1.0_x86_64.app.tar.gz',
     ]);
     const names = readdirSync(out).sort();
     assert.equal(names.length, 16);
-    assert.ok(!names.includes('ai-git.app.tar.gz'));
+    assert.ok(!names.includes('git-desktop.app.tar.gz'));
     for (const name of names) {
       assert.ok(!/\.(deb|rpm|dmg)$/i.test(name), name);
       assert.ok(existsSync(join(out, name)), name);
@@ -261,7 +261,7 @@ export function selfTest() {
     }
 
     // The manifest generator must accept the staged directory unchanged.
-    const base = 'https://github.com/example/ai-git/releases/download/v0.1.0';
+    const base = 'https://github.com/example/git-desktop/releases/download/v0.1.0';
     const manifestOut = join(dir, 'latest.json');
     const run = spawnSync(
       process.execPath,
@@ -280,10 +280,10 @@ export function selfTest() {
       'windows-x86_64-msi',
       'windows-x86_64-nsis',
     ]);
-    assert.equal(manifest.platforms['darwin-aarch64-app'].url, base + '/ai-git_0.1.0_aarch64.app.tar.gz');
-    assert.equal(manifest.platforms['darwin-x86_64-app'].url, base + '/ai-git_0.1.0_x86_64.app.tar.gz');
-    assert.equal(manifest.platforms['windows-x86_64-nsis'].url, base + '/ai-git_0.1.0_x64-setup.exe');
-    assert.equal(manifest.platforms['windows-x86_64-msi'].url, base + '/ai-git_0.1.0_x64_en-US.msi');
+    assert.equal(manifest.platforms['darwin-aarch64-app'].url, base + '/git-desktop_0.1.0_aarch64.app.tar.gz');
+    assert.equal(manifest.platforms['darwin-x86_64-app'].url, base + '/git-desktop_0.1.0_x86_64.app.tar.gz');
+    assert.equal(manifest.platforms['windows-x86_64-nsis'].url, base + '/git-desktop_0.1.0_x64-setup.exe');
+    assert.equal(manifest.platforms['windows-x86_64-msi'].url, base + '/git-desktop_0.1.0_x64_en-US.msi');
     const manifestText = JSON.stringify(manifest);
     assert.ok(!manifestText.includes('.deb'));
     assert.ok(!manifestText.includes('.rpm'));
@@ -293,7 +293,7 @@ export function selfTest() {
     // Missing, empty and malformed signature sidecars are hard errors.
     const missing = join(dir, 'missing');
     mkdirSync(missing, { recursive: true });
-    const lone = join(missing, 'ai-git_0.1.0_amd64.AppImage');
+    const lone = join(missing, 'git-desktop_0.1.0_amd64.AppImage');
     writeFileSync(lone, 'x');
     assert.throws(() => stageUpdater({ dir: missing, out: join(dir, 'out-missing'), version: '0.1.0' }), /missing signature sidecar/);
     writeFileSync(lone + '.sig', '   \n');
@@ -304,8 +304,8 @@ export function selfTest() {
     // A macOS archive outside an architecture-named staging dir cannot be named.
     const flat = join(dir, 'flat');
     mkdirSync(flat, { recursive: true });
-    writeFileSync(join(flat, 'ai-git.app.tar.gz'), 'x');
-    writeFileSync(join(flat, 'ai-git.app.tar.gz.sig'), sig);
+    writeFileSync(join(flat, 'git-desktop.app.tar.gz'), 'x');
+    writeFileSync(join(flat, 'git-desktop.app.tar.gz.sig'), sig);
     assert.throws(() => stageUpdater({ dir: flat, out: join(dir, 'out-flat'), version: '0.1.0' }), /cannot determine the architecture/);
 
     // A stale output directory would mix two releases in one manifest.

@@ -1,4 +1,4 @@
-//! ai-git core: git domain model, ports and adapters.
+//! git-desktop core: git domain model, ports and adapters.
 //!
 //! Layer direction is adapter -> ports -> domain; `app` only depends on ports;
 //! UI only consumes `api` types (DESIGN.md 4.12.2).

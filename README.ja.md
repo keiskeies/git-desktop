@@ -1,4 +1,4 @@
-# ai-git
+# git-desktop
 
 <p align="left">
   <a href="README.md">English</a> ·
@@ -11,7 +11,7 @@
 Git を初めて覚えたのは IDEA の中だった、という人は少なくありません。
 左の Commit ツールウィンドウ、中央の Diff エディタ、下の Git Log ツールウィンドウ、
 上部バーのブランチポップアップ、Ctrl+K のようなショートカット——そんな Git の
-使い方はもう手に染みついています。ai-git は、その使い方を高速で単体完結する
+使い方はもう手に染みついています。git-desktop は、その使い方を高速で単体完結する
 デスクトップアプリとして作り直します。
 
 基本原則は **「Git を書き直さない。Git を使う体験だけを書き直す」**。
@@ -22,7 +22,7 @@ IDEA の情報密度、ドッキング型のツールウィンドウ、キーボ
 
 ## なぜ IDEA 風の Git ウィンドウなのか
 
-| IDEA での Git の習慣 | ai-git での実現 |
+| IDEA での Git の習慣 | git-desktop での実現 |
 | --- | --- |
 | コミットは**ドッキングされたツールウィンドウ**。コードを覆うダイアログではない | Commit ウィンドウを左に常駐させ、中央で Diff を開き、下に Log を置く。ファイルを選んでコミットしても文脈を失わない。 |
 | **チェンジリストはツリー**。フラットなファイル一覧ではない | 変更をステージ済み／未ステージ／未追跡にグループ化し、ディレクトリ（Ctrl+P）かモジュール（Ctrl+M）単位で整理。三状態チェックボックスと淡色の無視ファイル。 |
@@ -33,7 +33,7 @@ IDEA の情報密度、ドッキング型のツールウィンドウ、キーボ
 | **部屋を整える** | テーマ、言語、スケール、フォントサイズ、密度、コントラスト、Git と Diff の動作、外部ツール、リポジトリ別の上書きを設定で。 |
 
 JVM ベースの IDE が便利なのは、こうした環境がすでに整っているからです。一方で、
-ネイティブシェルには不要な起動時間とメモリの負担も背負っています。ai-git は
+ネイティブシェルには不要な起動時間とメモリの負担も背負っています。git-desktop は
 ワークフローを残しつつ、初日から厳格なパフォーマンス予算を設けています。すべての
 数字が CI で同じように検証されるわけではないので、下表は各行の検証方法も示します
 （DESIGN.md §3）：
@@ -302,14 +302,14 @@ Esc でダイアログを閉じます。各行はキー処理が実際に配分�
 ```bash
 npm ci --prefix ui
 npm run dev --prefix ui            # Vite が :1450 で起動
-cargo run -p ai-git-app            # Tauri ウィンドウが開発サーバーを読み込む
+cargo run -p git-desktop-app            # Tauri ウィンドウが開発サーバーを読み込む
 ```
 
 フロントエンドをビルドして埋め込むこともできます（開発サーバー不要）：
 
 ```bash
 npm run build --prefix ui
-cargo build -p ai-git-app --features custom-protocol
+cargo build -p git-desktop-app --features custom-protocol
 ```
 
 ## ゲート
@@ -339,7 +339,7 @@ CI で観測できない手順は `docs/manual-smoke-checklist.md` にありま�
 バインディングを再生成する手順：
 
 ```bash
-cargo test -p ai-git-app export_typescript_bindings
+cargo test -p git-desktop-app export_typescript_bindings
 npm run check-bindings --prefix ui
 ```
 
@@ -359,7 +359,7 @@ Prompt なら既に満たされています）。テストバイナリ内の Git
 各コマンドは、その行を実測するのか宣言済みのプロキシなのかを出力します：
 
 ```bash
-cargo build --release -p ai-git-bench
+cargo build --release -p git-desktop-bench
 ./target/release/bench status 100000        # 実測：ウォーム 10 万ファイル status < 2s
 ./target/release/bench incremental 100000   # 実測：エンジン側スコープ status < 300ms
 ./target/release/bench rss                  # 実測：エンジンプロセスの RSS < 150MB（webview なし）

@@ -1,7 +1,7 @@
 //! Command-line contract (DESIGN.md 2.13.4 「命令行」).
 //!
-//! The documented surface is `ai-git .`, `ai-git <path>`, `ai-git --new-window`
-//! and `ai-git clone <url>`, with the rule 「单实例默认在现有窗口开新标签」. Two
+//! The documented surface is `git-desktop .`, `git-desktop <path>`, `git-desktop --new-window`
+//! and `git-desktop clone <url>`, with the rule 「单实例默认在现有窗口开新标签」. Two
 //! processes reach this code: a *second* launch, which the single-instance plugin
 //! forwards here with its own argv and working directory, and the *first* launch,
 //! which reads its own argv. Both must mean the same thing by the same words, so
@@ -107,7 +107,7 @@ impl Launch {
 /// single-instance plugin hands the callback its own `argv`.
 ///
 /// `cwd` resolves a relative path: a second launch inherits the *calling shell's*
-/// working directory (that is what makes `ai-git .` mean "the directory I am
+/// working directory (that is what makes `git-desktop .` mean "the directory I am
 /// standing in"), so relative arguments are always resolved against it.
 pub fn parse<I, S>(argv: I, cwd: &Path) -> Launch
 where
@@ -219,7 +219,7 @@ pub fn path_event_payload(launch: &Launch) -> Option<String> {
     }
 }
 
-/// Payload sent for a clone request (2.13.4 `ai-git clone <url>`).
+/// Payload sent for a clone request (2.13.4 `git-desktop clone <url>`).
 pub fn clone_event_payload(launch: &Launch) -> Option<String> {
     match launch {
         Launch::Clone { url } | Launch::CloneNewWindow { url } => Some(url.clone()),
@@ -359,18 +359,18 @@ mod tests {
 
     #[test]
     fn executable_only_launches_without_a_target() {
-        assert_eq!(parse_words(&["ai-git"]), Launch::NoTarget);
+        assert_eq!(parse_words(&["git-desktop"]), Launch::NoTarget);
         assert_eq!(parse_words(&[]), Launch::NoTarget);
     }
 
     #[test]
     fn bare_dot_opens_the_calling_directory() {
         assert_eq!(
-            parse_words(&["ai-git", "."]),
+            parse_words(&["git-desktop", "."]),
             Launch::OpenPath { path: cwd() }
         );
         assert_eq!(
-            parse_words(&["ai-git", "./"]),
+            parse_words(&["git-desktop", "./"]),
             Launch::OpenPath { path: cwd() }
         );
     }
@@ -378,11 +378,11 @@ mod tests {
     #[test]
     fn relative_paths_resolve_against_the_calling_shell() {
         assert_eq!(
-            parse_words(&["ai-git", "repo"]),
+            parse_words(&["git-desktop", "repo"]),
             Launch::OpenPath { path: abs("repo") }
         );
         assert_eq!(
-            parse_words(&["ai-git", "../repo"]),
+            parse_words(&["git-desktop", "../repo"]),
             Launch::OpenPath {
                 path: cwd().join("../repo")
             }
@@ -397,7 +397,7 @@ mod tests {
             "/src/repo"
         };
         assert_eq!(
-            parse_words(&["ai-git", word]),
+            parse_words(&["git-desktop", word]),
             Launch::OpenPath {
                 path: PathBuf::from(word)
             }
@@ -407,21 +407,24 @@ mod tests {
     #[test]
     fn new_window_flag_works_in_both_spellings_and_either_order() {
         let expected = Launch::OpenPathNewWindow { path: abs("repo") };
-        assert_eq!(parse_words(&["ai-git", "--new-window", "repo"]), expected);
-        assert_eq!(parse_words(&["ai-git", "repo", "-n"]), expected);
+        assert_eq!(
+            parse_words(&["git-desktop", "--new-window", "repo"]),
+            expected
+        );
+        assert_eq!(parse_words(&["git-desktop", "repo", "-n"]), expected);
     }
 
     #[test]
     fn clone_without_a_path_stays_a_clone() {
         assert_eq!(
-            parse_words(&["ai-git", "clone", "https://example.test/a/b.git"]),
+            parse_words(&["git-desktop", "clone", "https://example.test/a/b.git"]),
             Launch::Clone {
                 url: "https://example.test/a/b.git".into()
             }
         );
         assert_eq!(
             parse_words(&[
-                "ai-git",
+                "git-desktop",
                 "--new-window",
                 "clone",
                 "git@example.test:a/b.git"
@@ -434,8 +437,11 @@ mod tests {
 
     #[test]
     fn clone_with_no_url_is_not_a_request_to_clone_anything() {
-        assert_eq!(parse_words(&["ai-git", "clone"]), Launch::NoTarget);
-        assert_eq!(parse_words(&["ai-git", "clone", "   "]), Launch::NoTarget);
+        assert_eq!(parse_words(&["git-desktop", "clone"]), Launch::NoTarget);
+        assert_eq!(
+            parse_words(&["git-desktop", "clone", "   "]),
+            Launch::NoTarget
+        );
     }
 
     #[test]
@@ -443,7 +449,7 @@ mod tests {
         // The documented subcommand wins over a bare word, and `./clone` is the
         // unambiguous spelling the parser must honour.
         assert_eq!(
-            parse_words(&["ai-git", "./clone"]),
+            parse_words(&["git-desktop", "./clone"]),
             Launch::OpenPath { path: abs("clone") }
         );
     }
@@ -452,17 +458,17 @@ mod tests {
     fn unknown_switches_are_dropped_but_their_values_are_not_paths() {
         // A foreign launcher's no-value switch: harmless, path still opens.
         assert_eq!(
-            parse_words(&["ai-git", "--wait", "repo"]),
+            parse_words(&["git-desktop", "--wait", "repo"]),
             Launch::OpenPath { path: abs("repo") }
         );
         // A foreign launcher's value-taking switch: the value must not become a
         // repository, otherwise `code --goto main.rs` opens `main.rs`.
         assert_eq!(
-            parse_words(&["ai-git", "--goto", "main.rs", "repo"]),
+            parse_words(&["git-desktop", "--goto", "main.rs", "repo"]),
             Launch::OpenPath { path: abs("repo") }
         );
         assert_eq!(
-            parse_words(&["ai-git", "--goto", "main.rs"]),
+            parse_words(&["git-desktop", "--goto", "main.rs"]),
             Launch::NoTarget
         );
     }
@@ -470,7 +476,7 @@ mod tests {
     #[test]
     fn last_positional_wins() {
         assert_eq!(
-            parse_words(&["ai-git", "first", "repo"]),
+            parse_words(&["git-desktop", "first", "repo"]),
             Launch::OpenPath { path: abs("repo") }
         );
     }
@@ -478,7 +484,7 @@ mod tests {
     #[test]
     fn a_lone_dash_is_treated_as_a_path() {
         assert_eq!(
-            parse_words(&["ai-git", "-"]),
+            parse_words(&["git-desktop", "-"]),
             Launch::OpenPath {
                 path: cwd().join("-")
             }
@@ -488,12 +494,15 @@ mod tests {
     #[test]
     fn events_are_routed_by_request_kind() {
         assert_eq!(
-            path_event_payload(&parse_words(&["ai-git", "repo"])).as_deref(),
+            path_event_payload(&parse_words(&["git-desktop", "repo"])).as_deref(),
             Some(abs("repo").to_string_lossy().as_ref())
         );
-        assert_eq!(clone_event_payload(&parse_words(&["ai-git", "repo"])), None);
         assert_eq!(
-            clone_event_payload(&parse_words(&["ai-git", "clone", "u"])).as_deref(),
+            clone_event_payload(&parse_words(&["git-desktop", "repo"])),
+            None
+        );
+        assert_eq!(
+            clone_event_payload(&parse_words(&["git-desktop", "clone", "u"])).as_deref(),
             Some("u")
         );
         assert_eq!(path_event_payload(&Launch::NoTarget), None);

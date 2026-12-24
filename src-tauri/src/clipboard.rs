@@ -446,8 +446,8 @@ mod tests {
     }
 
     /// Exercises the real `arboard` call. Headless CI machines may have no
-    /// clipboard at all, so this stays opt-in: `cargo test -p ai-git-app
-    /// --bin ai-git-app clipboard -- --ignored`.
+    /// clipboard at all, so this stays opt-in: `cargo test -p git-desktop-app
+    /// --bin git-desktop-app clipboard -- --ignored`.
     #[test]
     #[ignore = "needs a real OS clipboard; headless CI has none"]
     fn real_clipboard_answers_probe_shape() {

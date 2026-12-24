@@ -1,5 +1,5 @@
 //! Repository location for the open flow (DESIGN.md 2.13.4 「打开文件夹」).
-//! The user drops a folder, types a path, or runs `ai-git .`; this module
+//! The user drops a folder, types a path, or runs `git-desktop .`; this module
 //! answers the one question that decides the whole flow: *what is this path*.
 //!
 //! The logic is deliberately pure filesystem work — no process spawn, no git

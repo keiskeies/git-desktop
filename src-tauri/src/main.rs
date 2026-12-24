@@ -53,7 +53,7 @@ struct AppState {
 /// Product identifier, mirroring "identifier" in tauri.conf.json: the log
 /// directory is derived from it by the logging plugin, and the privacy panel
 /// must show the directory the plugin actually writes to.
-const APP_IDENTIFIER: &str = "com.aigit.desktop";
+const APP_IDENTIFIER: &str = "top.keiskei.git-desktop";
 
 /// Sends one JSON answer under 「单条消息上限 1MB，超出分块」 (DESIGN.md 4.10).
 ///
@@ -1892,7 +1892,7 @@ fn main() {
     // 「诊断日志本地轮转」). A failure here is reported on stderr and ignored:
     // losing the log must not become a reason the app will not start.
     if let Err(reason) = logging::install(logs_dir()) {
-        eprintln!("[ai-git] diagnostic log not started: {reason}");
+        eprintln!("[git-desktop] diagnostic log not started: {reason}");
     }
     // One handle shared by every CLI-lane adapter, so saving a new
     // settings.git.git_path applies to already-open repositories.
@@ -2204,7 +2204,7 @@ fn main() {
             update::update_dismiss
         ])
         .build(tauri::generate_context!())
-        .expect("failed to run ai-git");
+        .expect("failed to run git-desktop");
     // The quit path: stop both executors and give the work already running a bounded
     // grace to finish and flush before the process ends. DESIGN 4.12.3's 背压 clause is
     // what makes the lanes bounded in the first place; the grace itself is not in the
@@ -2315,7 +2315,7 @@ mod settings_export_tests {
 #[cfg(test)]
 mod bindings {
     //! Single source of truth for the TS wire types (DESIGN.md 4.10 / 4.12.4).
-    //! `cargo test -p ai-git-app` regenerates `ui/src/api/bindings.ts` from the
+    //! `cargo test -p git-desktop-app` regenerates `ui/src/api/bindings.ts` from the
     //! specta derives on the Rust DTOs.
 
     use git_core::api::advanced::*;

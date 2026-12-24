@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       - name: Build bench
-        run: cargo build --release -p ai-git-bench
+        run: cargo build --release -p git-desktop-bench
       # Fetch prior nightly trend artifacts. docs.github.com store-and-share-
       # data: downloading artifacts from a DIFFERENT workflow run needs a
       # token plus a run identifier. The gh CLI is preinstalled on all
@@ -115,7 +115,7 @@ jobs:
         run: cargo test --workspace
       - name: Memory gates again under the slow profile
         run: |
-          cargo build --release -p ai-git-bench
+          cargo build --release -p git-desktop-bench
           ./target/release/bench rss
           ./target/release/bench suspend 5
 

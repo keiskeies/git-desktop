@@ -1,4 +1,4 @@
-# ai-git
+# git-desktop
 
 <p align="left">
   <strong>English</strong> ·
@@ -8,10 +8,10 @@
 
 **A desktop Git client modeled on the JetBrains IDEA Git tool window.**
 
-ai-git starts from a simple observation: many of us learned Git inside IDEA.
+git-desktop starts from a simple observation: many of us learned Git inside IDEA.
 The Commit tool window on the left, the diff editor in the middle, the Git Log
 tool window at the bottom, the branch popup in the top bar, shortcuts like
-Ctrl+K — that is the Git workflow already in our muscle memory. ai-git rebuilds
+Ctrl+K — that is the Git workflow already in our muscle memory. git-desktop rebuilds
 that workflow as a fast, self-contained desktop app.
 
 The governing principle is **not rewriting Git, only rewriting the experience of
@@ -23,7 +23,7 @@ explains how to build, test and run it.
 
 ## Why an IDEA-style Git window
 
-| The IDEA Git habit | How ai-git keeps it |
+| The IDEA Git habit | How git-desktop keeps it |
 | --- | --- |
 | Commit is a docked **tool window**, not a dialog that covers the code | The Commit window stays on the left while the diff is open in the centre and the Log sits below; tick files and commit without losing context. |
 | A **changelist tree**, not a flat file list | Changes are grouped into staged / unstaged / untracked, grouped by directory (Ctrl+P) or module (Ctrl+M), with three-state checkboxes and dimmed ignored files. |
@@ -34,7 +34,7 @@ explains how to build, test and run it.
 | **Configure the room** | Theme, language, scale, font size, density, contrast, Git and diff behavior, external tools and per-repository overrides in Settings. |
 
 A JVM-based IDE is convenient for exactly this reason, but it also carries
-startup and memory cost that a native shell does not need. ai-git keeps the
+startup and memory cost that a native shell does not need. git-desktop keeps the
 workflow and sets hard budgets from day one. Not every number is gated in CI
 the same way, so the table names how each one is checked (DESIGN.md §3):
 
@@ -303,14 +303,14 @@ the key handler dispatches from, so a listed binding always matches behaviour.
 ```bash
 npm ci --prefix ui
 npm run dev --prefix ui            # Vite on :1450
-cargo run -p ai-git-app            # Tauri window loads the dev server
+cargo run -p git-desktop-app            # Tauri window loads the dev server
 ```
 
 The frontend can also be built and embedded (no dev server):
 
 ```bash
 npm run build --prefix ui
-cargo build -p ai-git-app --features custom-protocol
+cargo build -p git-desktop-app --features custom-protocol
 ```
 
 ## Gates
@@ -340,7 +340,7 @@ the sources (applying serde's own rename rules) and diffs it against
 TypeScript bindings after changing a DTO with:
 
 ```bash
-cargo test -p ai-git-app export_typescript_bindings
+cargo test -p git-desktop-app export_typescript_bindings
 npm run check-bindings --prefix ui
 ```
 
@@ -361,7 +361,7 @@ for that machine class only). Each command prints whether it measures the row or
 is a declared proxy:
 
 ```bash
-cargo build --release -p ai-git-bench
+cargo build --release -p git-desktop-bench
 ./target/release/bench status 100000        # measured: hot 100k-file status < 2s
 ./target/release/bench incremental 100000   # measured: engine-side scoped status < 300ms
 ./target/release/bench rss                  # measured: engine-process RSS < 150MB (no webview)

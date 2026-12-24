@@ -11,7 +11,7 @@
 //!   event would fall on the floor. Instead the request is *parked* here under the
 //!   window's label and the window pulls it when it mounts
 //!   (`cli_take_open_path` / `cli_take_clone_url`). That covers a cold start
-//!   (`ai-git .` on a machine where nothing is running yet) and `--new-window`,
+//!   (`git-desktop .` on a machine where nothing is running yet) and `--new-window`,
 //!   the 「仅提供「在新窗口打开」逃生口」 of 4.7.
 //!
 //! Pull-then-clear is deliberate for the two payload kinds a *long-lived* window can
@@ -46,7 +46,7 @@ use git_core::api::ApiError;
 /// welcome screen already use, so a CLI open and a folder drop are one code path.
 pub const OPEN_PATH_EVENT: &str = "open-path";
 /// Event name for "open the clone dialog pre-filled with this URL" (2.13.4
-/// `ai-git clone <url>`).
+/// `git-desktop clone <url>`).
 pub const CLONE_REQUEST_EVENT: &str = "clone-request";
 /// Event name carrying an [`ApiError`] when a launch could not be honoured the way
 /// it asked. The fallback still does the useful part of the request, so this is a
@@ -83,7 +83,7 @@ impl PendingLaunches {
     /// [`cmdline::Launch::Detach`] is the one kind that survives a read, and the
     /// reason is that a detached pane cannot decline its request. For the primary
     /// window, take-then-clear protects the user from a payload that outlived its
-    /// usefulness: reload, and `ai-git foo` must not re-open a tab that was closed
+    /// usefulness: reload, and `git-desktop foo` must not re-open a tab that was closed
     /// after the first open (module doc). A detached pane has no such moment — the
     /// payload *is* the window's content, and the only way to stop displaying it is
     /// to close the window, which ends the process's use of the label outright.
@@ -114,7 +114,7 @@ impl PendingLaunches {
     /// unconditional take is a race that *silently drops* work: with a `Clone`
     /// parked, the path collector could remove it, find no path in it and answer
     /// `None`, and the clone collector would then find nothing at all — a cold-start
-    /// `ai-git clone <url>` that opens no dialog and reports no error. Filtering by
+    /// `git-desktop clone <url>` that opens no dialog and reports no error. Filtering by
     /// kind keeps each request for the command that can act on it, which is what the
     /// per-kind command surface already promises.
     pub fn take_where(&self, label: &str, accepts: impl FnOnce(&Launch) -> bool) -> Option<Launch> {
@@ -360,7 +360,7 @@ pub fn cli_take_open_path(
 /// capability glob in `capabilities/default.json` would have no IPC permissions
 /// at all — and parks `path` under that label as an `OpenPathNewWindow` request,
 /// so the new window opens exactly the repository the user right-clicked,
-/// identical to what `ai-git --new-window <path>` would do (2.13.4).
+/// identical to what `git-desktop --new-window <path>` would do (2.13.4).
 ///
 /// `path = None` parks nothing: the window restores its session like any cold
 /// start, which is the blank 「New Window」 item.
@@ -549,7 +549,7 @@ mod tests {
             Some(Launch::Clone { url: "u".into() })
         );
         // The replaced request is gone from the store, not merely hidden: a later
-        // mount must not pick up an `ai-git foo` the second invocation superseded.
+        // mount must not pick up an `git-desktop foo` the second invocation superseded.
         assert!(pending.labels().is_empty());
         assert_eq!(pending.take_where("main", wants_path), None);
     }
@@ -593,7 +593,7 @@ mod tests {
     /// change that routes `cli_peek_detach` through a consuming claim strands a
     /// reloaded pane on a spinner (the failure [`PendingLaunches::peek_detach`] exists
     /// to prevent), and one that stops clearing an `OpenPath` makes a stale
-    /// `ai-git foo` re-open a tab the user closed. Asserting both in one test is the
+    /// `git-desktop foo` re-open a tab the user closed. Asserting both in one test is the
     /// point — a reader who changes one side sees the other in the same diff.
     #[test]
     fn a_detach_request_survives_the_read_but_a_path_does_not() {

@@ -3,7 +3,7 @@
  *
  * Two transports, both required, mirrored from `src-tauri/src/launch.rs`:
  *
- * * a **pull** on mount, because a cold start (`ai-git .` with nothing running)
+ * * a **pull** on mount, because a cold start (`git-desktop .` with nothing running)
  *   reads argv before any listener exists — an event would be lost;
  * * a **push** afterwards, because a second launch must not wait for a remount.
  *
@@ -22,7 +22,7 @@ import type { ApiError, DetachDto } from '../api/types';
 export interface LaunchHandlers {
   /** Open a local path (already absolute; the shell resolved the relative form). */
   openPath: (path: string) => void;
-  /** Show the clone dialog pre-filled (2.13.4 `ai-git clone <url>`). */
+  /** Show the clone dialog pre-filled (2.13.4 `git-desktop clone <url>`). */
   cloneUrl: (url: string) => void;
   /**
    * This window *is* a detached Diff pane: open the repository and the one tab the

@@ -86,7 +86,7 @@
  *
  * USAGE
  *   node scripts/update-manifest.mjs --dir src-tauri/target/release/bundle \
- *        --base-url https://updates.example.com/ai-git/1.2.0 --notes RELEASE_NOTES.md
+ *        --base-url https://updates.example.com/git-desktop/1.2.0 --notes RELEASE_NOTES.md
  *   node scripts/update-manifest.mjs --dir <bundle> --base-url <same> --check
  *        # validate only; also fails if an existing --out file no longer matches
  */

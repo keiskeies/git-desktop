@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Reproducible CycloneDX 1.5 SBOM for ai-git.
+ * Reproducible CycloneDX 1.5 SBOM for git-desktop.
  *
  * Inputs are the two lockfiles that fully identify the third-party supply chain:
  *   Cargo.lock             (lockfile v4, crates.io registry + 3 workspace crates)
@@ -17,7 +17,7 @@
  *   hash  cargo checksum (sha256 hex) -> SHA-256; npm integrity sha512-<base64> -> SHA-512 hex
  *   edges cargo dependency string is "name" (unique in this lock) or "name version"
  *         npm dependencies/optionalDependencies resolved through the node_modules map
- *   root  metadata.component bom-ref "ai-git@0.1.0" depends on the workspace crates
+ *   root  metadata.component bom-ref "git-desktop@0.1.0" depends on the workspace crates
  *         and the npm root package's direct dependencies
  *
  * Licences are deliberately NOT copied into the SBOM: the SPDX inventory lives in
@@ -40,7 +40,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DEFAULT_CARGO_LOCK = join(ROOT, 'Cargo.lock');
 const DEFAULT_NPM_LOCK = join(ROOT, 'ui', 'package-lock.json');
-const TOOL_NAME = 'ai-git-sbom';
+const TOOL_NAME = 'git-desktop-sbom';
 const TOOL_VERSION = '1.0.0';
 
 function fail(message) {
@@ -271,7 +271,7 @@ export function buildSbom({ cargoText, npmLock }) {
 
   // Root application component: depends on the three Cargo workspace crates and the npm root deps.
   const rootVersion = (npm.root && npm.root.version) || '0.1.0';
-  const rootRef = 'ai-git@' + rootVersion;
+  const rootRef = 'git-desktop@' + rootVersion;
   if (seenRefs.has(rootRef)) fail('duplicate bom-ref: ' + rootRef);
   const rootDeps = new Set();
   for (const p of cargo) {
@@ -307,7 +307,7 @@ export function buildSbom({ cargoText, npmLock }) {
     component: {
       type: 'application',
       'bom-ref': rootRef,
-      name: 'ai-git',
+      name: 'git-desktop',
       version: rootVersion,
     },
   };
@@ -345,7 +345,7 @@ function selfTest() {
     'version = 4',
     '',
     '[[package]]',
-    'name = "ai-git-app"',
+    'name = "git-desktop-app"',
     'version = "0.1.0"',
     'dependencies = [',
     ' "foo",',
@@ -420,15 +420,15 @@ function selfTest() {
   ok(scope.hashes.length === 1 && scope.hashes[0].alg === 'SHA-512' && scope.hashes[0].content === digestA.toString('hex'), 'sha512 integrity decoded to hex');
   const foo = sbom.components.find((c) => c.name === 'foo');
   ok(foo.hashes[0].alg === 'SHA-256' && foo.hashes[0].content === sum, 'cargo checksum becomes SHA-256 hash');
-  ok(sbom.components.find((c) => c.name === 'ai-git-app').hashes.length === 0, 'workspace crate has no fake hash');
+  ok(sbom.components.find((c) => c.name === 'git-desktop-app').hashes.length === 0, 'workspace crate has no fake hash');
   const depsOf = (r) => sbom.dependencies.find((d) => d.ref === r).dependsOn;
   ok(depsOf(scope['bom-ref']).includes('pkg:npm/dep@2.0.1'), 'npm dependency edge resolves');
   ok(depsOf(foo['bom-ref']).includes('pkg:cargo/bar@2.0.0'), 'version-qualified cargo edge resolves exactly');
-  ok(depsOf('ai-git@0.1.0').includes('pkg:cargo/ai-git-app@0.1.0'), 'root depends on workspace crate');
-  ok(depsOf('ai-git@0.1.0').includes(scope['bom-ref']), 'root depends on npm direct dependency');
-  ok(depsOf('ai-git@0.1.0').includes('pkg:npm/dev-only@0.1.0'), 'root depends on npm devDependency');
+  ok(depsOf('git-desktop@0.1.0').includes('pkg:cargo/git-desktop-app@0.1.0'), 'root depends on workspace crate');
+  ok(depsOf('git-desktop@0.1.0').includes(scope['bom-ref']), 'root depends on npm direct dependency');
+  ok(depsOf('git-desktop@0.1.0').includes('pkg:npm/dev-only@0.1.0'), 'root depends on npm devDependency');
   ok(sbom.dependencies.length === sbom.components.length + 1, 'one dependency entry per component plus root');
-  const allRefs = new Set(['ai-git@0.1.0', ...sbom.components.map((c) => c['bom-ref'])]);
+  const allRefs = new Set(['git-desktop@0.1.0', ...sbom.components.map((c) => c['bom-ref'])]);
   ok(sbom.dependencies.every((d) => allRefs.has(d.ref) && d.dependsOn.every((t) => allRefs.has(t))), 'all edge refs declared');
   ok(new Set(sbom.components.map((c) => c['bom-ref'])).size === sbom.components.length, 'bom-refs are unique');
 
@@ -458,7 +458,7 @@ function selfTest() {
   badLockVersion.lockfileVersion = 2;
   expectThrow(() => buildSbom({ cargoText: cargoFixture, npmLock: badLockVersion }), 'expected lockfileVersion 3');
 
-  const dir = mkdtempSync(join(tmpdir(), 'ai-git-sbom-'));
+  const dir = mkdtempSync(join(tmpdir(), 'git-desktop-sbom-'));
   try {
     const out = join(dir, 'sbom.cdx.json');
     writeFileSync(out, JSON.stringify(sbom, null, 2) + '\n');

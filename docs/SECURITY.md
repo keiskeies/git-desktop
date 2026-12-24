@@ -1,6 +1,6 @@
 # Security policy
 
-ai-git is a pre-1.0 desktop Git client. This file tells you how to report a
+git-desktop is a pre-1.0 desktop Git client. This file tells you how to report a
 problem privately, what is in scope, and which security-relevant limits are
 known today.
 
@@ -61,7 +61,7 @@ Credentials are governed by two mutually exclusive settings modes
 
 - **Keyring** (the default) delegates entirely to the user's Git credential
   helper. Whether a credential is saved in an OS keychain or on disk is the
-  helper's decision and policy. ai-git does not own a credential store or a
+  helper's decision and policy. git-desktop does not own a credential store or a
   keyring.
 - **Session** accepts a credential for the current operation and keeps it in
   process memory only. It is not written to app files. Logs are redacted by the
@@ -78,7 +78,7 @@ dialog names the executable keys and the hooks it found (`DESIGN.md` §4.10).
 
 ## Diagnostic data
 
-ai-git sends no telemetry. Its diagnostic log is local (the settings Privacy tab
+git-desktop sends no telemetry. Its diagnostic log is local (the settings Privacy tab
 shows the directory), rotated by size and count (2 MiB per file, 10 MiB in
 total), with field caps and path masking. Nothing is uploaded automatically; a
 support report attaches whatever the user chooses to share.

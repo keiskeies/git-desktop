@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes to ai-git. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Notable changes to git-desktop. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions are those in the workspace `Cargo.toml`; the project is pre-1.0, so the
 public surface may still change.
 

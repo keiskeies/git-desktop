@@ -1,5 +1,5 @@
-ai-git
-Copyright (c) 2026 ai-git contributors
+git-desktop
+Copyright (c) 2026 git-desktop contributors
 
 This product is available under either of the following licenses, at your option:
 
@@ -12,7 +12,7 @@ The workspace license expression is `MIT OR Apache-2.0` (Cargo.toml, workspace.p
 THIRD-PARTY COMPONENTS
 ======================================================================
 
-ai-git bundles third-party Rust crates and Node.js packages. Each remains
+git-desktop bundles third-party Rust crates and Node.js packages. Each remains
 under its own license. The inventories below are generated from Cargo.lock
 and ui/package-lock.json and are checked by `node scripts/licenses.mjs --check`.
 
@@ -33,7 +33,7 @@ tree are unchanged). Regenerate with `node scripts/licenses.mjs` whenever a
 lockfile changes; `--check` fails on drift.
 
 Rust: 642 locked packages = 639 third-party + 3 own workspace crates
-(ai-git-app, ai-git-bench, git-core, all MIT OR Apache-2.0).
+(git-desktop-app, git-desktop-bench, git-core, all MIT OR Apache-2.0).
 Third-party license categories (manifest category field):
   permissive ............................ 621
   permissive-with-exception .............   7   (Apache-2.0 WITH LLVM-exception OR ... )
@@ -83,7 +83,7 @@ WHAT MUST BE PRESERVED WHEN DISTRIBUTING
   wasip2 1.0.4+wasi-0.2.12, wit-bindgen 0.57.1. Text copied at
   docs/license-apache-2.0-with-llvm-exception.txt.
 * r-efi 5.3.0 and 6.0.0: MIT OR Apache-2.0 OR LGPL-2.1-or-later. The manifest
-  records an offered choice; which option ai-git relies on has not been
+  records an offered choice; which option git-desktop relies on has not been
   stated in a build artifact. Legal confirmation required.
 * UNKNOWN (2 crates): target-lexicon 0.13.5 (declares
   Apache-2.0 WITH LLVM-exception; text copied at
@@ -100,7 +100,7 @@ WHAT MUST BE PRESERVED WHEN DISTRIBUTING
 
 ROOT LICENSE TEXTS
 ------------------
-The project's own MIT text is in LICENSE-MIT (Copyright (c) 2026 ai-git
+The project's own MIT text is in LICENSE-MIT (Copyright (c) 2026 git-desktop
 contributors) and the verbatim Apache License 2.0 text is in LICENSE-APACHE
 (copied from https://www.apache.org/licenses/LICENSE-2.0.txt).
 

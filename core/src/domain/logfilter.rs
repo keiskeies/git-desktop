@@ -42,7 +42,7 @@ pub const LOG_FILTER_ENV: &str = "RUST_LOG";
 /// The order is not cosmetic: the global directive comes first so a reader meets
 /// the floor before the exceptions. See [`effective_filter`] for the ordering it
 /// emits.
-pub const DEFAULT_LOG_FILTER: &str = "warn,git_core=info,ai_git_app=info";
+pub const DEFAULT_LOG_FILTER: &str = "warn,git_core=info,git_desktop_app=info";
 
 /// One parsed directive: an optional target prefix plus a verbosity floor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -320,7 +320,7 @@ mod tests {
             Some("off"),
             Some("trace"),
             Some("git_core"),
-            Some("debug,git_core=trace,ai_git_app=off"),
+            Some("debug,git_core=trace,git_desktop_app=off"),
             Some("0"),
             Some("5"),
             Some("6"),
@@ -358,7 +358,7 @@ mod tests {
     #[test]
     fn one_bad_directive_does_not_discard_the_good_ones() {
         let out = effective_filter(Some("garbage!!=maybe,git_core=trace"));
-        assert_eq!(out, "warn,git_core=trace,ai_git_app=info");
+        assert_eq!(out, "warn,git_core=trace,git_desktop_app=info");
     }
 
     /// Rule 1: `RUST_LOG=off` has to mean an empty log.
@@ -375,7 +375,7 @@ mod tests {
     fn a_named_target_replaces_only_its_own_default() {
         assert_eq!(
             effective_filter(Some("git_core=trace")),
-            "warn,git_core=trace,ai_git_app=info"
+            "warn,git_core=trace,git_desktop_app=info"
         );
     }
 
@@ -384,7 +384,7 @@ mod tests {
     fn repeated_target_keeps_the_last_mention() {
         assert_eq!(
             effective_filter(Some("git_core=info,git_core=off")),
-            "warn,git_core=off,ai_git_app=info"
+            "warn,git_core=off,git_desktop_app=info"
         );
         assert_eq!(effective_filter(Some("debug,debug")), "debug");
     }
@@ -414,7 +414,7 @@ mod tests {
         let out = effective_filter(Some("git_core::domain=trace,git_core=debug"));
         assert_eq!(
             out,
-            "warn,git_core=debug,ai_git_app=info,git_core::domain=trace"
+            "warn,git_core=debug,git_desktop_app=info,git_core::domain=trace"
         );
     }
 
@@ -460,7 +460,7 @@ mod tests {
         for good in [
             "git_core",
             "git_core::domain",
-            "ai-git-app",
+            "git-desktop-app",
             "git-core=info".split('=').next().unwrap(),
             "a/b",
             "_private",

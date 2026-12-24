@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixture/corpus integrity gate for ai-git.
+"""Fixture/corpus integrity gate for git-desktop.
 
 Why this gate exists: DESIGN.md 4.10's fixture matrix treats the EOL oracle and
 the proptest seed files as durable evidence, but no Rust code loads them at

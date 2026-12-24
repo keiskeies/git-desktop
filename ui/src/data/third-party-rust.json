@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "ecosystem": "rust",
-  "contentHash": "2587a292a7479bb3a453d2d755000e8d29052577f01af07ded19862d989fef60",
+  "contentHash": "d8322f103925a484767657422cae55028f1fd5114f2efc60cfa021c0f5a260d7",
   "sources": {
-    "cargoLock": "3f04d60082cc4fb50bd72676dc1996fce31d9d61b886aaa4d794cc3a1ce0fc2a",
-    "packageLock": "20e15ce5cf7b830f0faf981e586d83a21c00e7ca0fbcc1d56315e0e2b9a4c03e",
+    "cargoLock": "17c3bbac73d3ca4a68a32b4d432bf04c7e2ff39731c0b6b6abc45da8ff1e0dcb",
+    "packageLock": "62d4490c60637018546ee909d4a99cf002ec2b8befcf24109aee5d60160332ca",
     "cargoLockPackages": 642,
     "packageLockIncluded": 85
   },
@@ -99,40 +99,6 @@
       ],
       "vendoredLicences": [],
       "provenance": "registry-src",
-      "siblingHint": null
-    },
-    {
-      "ecosystem": "rust",
-      "name": "ai-git-app",
-      "version": "0.1.0",
-      "source": "workspace",
-      "checksum": null,
-      "spdx": "MIT OR Apache-2.0",
-      "licenseDeclared": "MIT OR Apache-2.0",
-      "category": "permissive",
-      "noteKeys": [
-        "licenses.note.self"
-      ],
-      "licenseFiles": [],
-      "vendoredLicences": [],
-      "provenance": "workspace",
-      "siblingHint": null
-    },
-    {
-      "ecosystem": "rust",
-      "name": "ai-git-bench",
-      "version": "0.1.0",
-      "source": "workspace",
-      "checksum": null,
-      "spdx": "MIT OR Apache-2.0",
-      "licenseDeclared": "MIT OR Apache-2.0",
-      "category": "permissive",
-      "noteKeys": [
-        "licenses.note.self"
-      ],
-      "licenseFiles": [],
-      "vendoredLicences": [],
-      "provenance": "workspace",
       "siblingHint": null
     },
     {
@@ -3898,6 +3864,40 @@
     {
       "ecosystem": "rust",
       "name": "git-core",
+      "version": "0.1.0",
+      "source": "workspace",
+      "checksum": null,
+      "spdx": "MIT OR Apache-2.0",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "category": "permissive",
+      "noteKeys": [
+        "licenses.note.self"
+      ],
+      "licenseFiles": [],
+      "vendoredLicences": [],
+      "provenance": "workspace",
+      "siblingHint": null
+    },
+    {
+      "ecosystem": "rust",
+      "name": "git-desktop-app",
+      "version": "0.1.0",
+      "source": "workspace",
+      "checksum": null,
+      "spdx": "MIT OR Apache-2.0",
+      "licenseDeclared": "MIT OR Apache-2.0",
+      "category": "permissive",
+      "noteKeys": [
+        "licenses.note.self"
+      ],
+      "licenseFiles": [],
+      "vendoredLicences": [],
+      "provenance": "workspace",
+      "siblingHint": null
+    },
+    {
+      "ecosystem": "rust",
+      "name": "git-desktop-bench",
       "version": "0.1.0",
       "source": "workspace",
       "checksum": null,

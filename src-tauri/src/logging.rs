@@ -158,13 +158,13 @@ pub(crate) fn choose_log_dir(primary: PathBuf, fallback: PathBuf) -> PathBuf {
         // The preferred base already *is* the temp directory, so there is nowhere
         // lower to step down to: one probe, one honest line, and the per-line
         // reporter takes it from there.
-        eprintln!("[ai-git] diagnostic log unavailable: {reason}");
+        eprintln!("[git-desktop] diagnostic log unavailable: {reason}");
         return primary;
     }
     match probe_writable(&fallback) {
         Ok(()) => {
             eprintln!(
-                "[ai-git] diagnostic log directory refused ({reason}); using {} instead",
+                "[git-desktop] diagnostic log directory refused ({reason}); using {} instead",
                 fallback.display()
             );
             fallback
@@ -175,7 +175,7 @@ pub(crate) fn choose_log_dir(primary: PathBuf, fallback: PathBuf) -> PathBuf {
             // (REPORT_FAILURES_MAX) should keep printing the path the user
             // can act on rather than a temp folder nobody managed to create.
             eprintln!(
-                "[ai-git] diagnostic log unavailable: {reason}; fallback refused too ({fallback_reason})"
+                "[git-desktop] diagnostic log unavailable: {reason}; fallback refused too ({fallback_reason})"
             );
             primary
         }
@@ -381,7 +381,7 @@ pub(crate) const COMMAND_SPAN: &str = "command";
 
 /// File stem, matching the bundle identifier so a log folder copied off a user's
 /// machine identifies itself.
-const LOG_FILE_STEM: &str = "ai-git";
+const LOG_FILE_STEM: &str = "git-desktop";
 
 /// Extension kept lower-case: Windows ignores case, but a `.log` glob is what
 /// support reaches for.
@@ -669,7 +669,7 @@ impl LogFiles {
         // The first three, then silence: a directory that cannot be written would
         // otherwise reprint this on every command for the rest of the session.
         if self.failures <= REPORT_FAILURES_MAX {
-            eprintln!("[ai-git] diagnostic log unavailable ({reason})");
+            eprintln!("[git-desktop] diagnostic log unavailable ({reason})");
         }
         None
     }
@@ -711,7 +711,7 @@ impl LogFiles {
         self.open_current()
     }
 
-    /// `ai-git-20261211T073104Z.log`; if the name is taken within the same
+    /// `git-desktop-20261211T073104Z.log`; if the name is taken within the same
     /// second, a counter keeps both files instead of two handles on one.
     ///
     /// Built from [`LOG_FILE_SEP`] / [`DOT`] because [`parse_owned_name`] has to
@@ -855,14 +855,14 @@ fn collect_owned(dir: &Path) -> std::io::Result<Vec<OwnedFile>> {
 struct OwnedFile {
     name: String,
     stamp: String,
-    /// Same-second disambiguator; `0` for the plain `ai-git-<stamp>.log`.
+    /// Same-second disambiguator; `0` for the plain `git-desktop-<stamp>.log`.
     counter: u32,
     size: u64,
 }
 
-/// Recognize `ai-git-<stamp>.log` and `ai-git-<stamp>-<counter>.log`.
+/// Recognize `git-desktop-<stamp>.log` and `git-desktop-<stamp>-<counter>.log`.
 ///
-/// Returns `None` for anything else — including a stale `ai-git.log` from a
+/// Returns `None` for anything else — including a stale `git-desktop.log` from a
 /// different scheme — so pruning can only ever delete files this writer names.
 ///
 /// The separator after the stem is part of the ownership test, not decoration: the
@@ -884,7 +884,7 @@ fn parse_owned_name(name: &str) -> Option<(String, u32)> {
     };
     // The stamp is the fixed-width compact form of the ISO timestamp; requiring
     // the `T` and the trailing `Z` is cheap and rejects a user file named
-    // `ai-git-backup.log`.
+    // `git-desktop-backup.log`.
     if stamp.len() != STAMP_LEN || !stamp.contains('T') || !stamp.ends_with('Z') {
         return None;
     }
@@ -1120,7 +1120,7 @@ pub(crate) fn install(dir: PathBuf) -> Result<(), String> {
         // Falling back to the shipped default keeps that a log line rather than a
         // reason the user gets no log at all.
         .unwrap_or_else(|err| {
-            eprintln!("[ai-git] rejected filter `{filter_string}` ({err}), using defaults");
+            eprintln!("[git-desktop] rejected filter `{filter_string}` ({err}), using defaults");
             EnvFilter::from_str(git_core::domain::logfilter::DEFAULT_LOG_FILTER)
                 .expect("DEFAULT_LOG_FILTER must parse; a unit test asserts it")
         });
@@ -1139,7 +1139,7 @@ pub(crate) fn install(dir: PathBuf) -> Result<(), String> {
     // of *which* filter is live, which is the first thing support asks about when
     // a log looks too quiet.
     tracing::info!(
-        target: "ai_git_app::startup",
+        target: "git_desktop_app::startup",
         filter = %filter_string,
         "diagnostic log started"
     );
@@ -1216,7 +1216,7 @@ mod tests {
     /// and two of them must not prune each other's output.
     fn scratch(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "ai-git-log-{tag}-{}-{:?}",
+            "git-desktop-log-{tag}-{}-{:?}",
             unix_ms(),
             std::thread::current().id()
         ));
@@ -1271,7 +1271,7 @@ mod tests {
         );
         // Foreign names never win, and a directory of nothing but foreign names
         // has no log to open — the same ownership rule pruning uses.
-        assert_eq!(newest_owned_name(vec!["ai-git.log".into()]), None);
+        assert_eq!(newest_owned_name(vec!["git-desktop.log".into()]), None);
         assert_eq!(newest_owned_name(vec![]), None);
         let dir = scratch("newest-empty");
         std::fs::write(dir.join("notes.txt"), b"x").unwrap();
@@ -1679,11 +1679,11 @@ mod tests {
     fn pruning_only_touches_files_matching_our_own_name() {
         let dir = scratch("own");
         let foreign = [
-            "ai-git.log",
-            "ai-git-backup.log",
-            "ai-git-2026.12.11.log",
+            "git-desktop.log",
+            "git-desktop-backup.log",
+            "git-desktop-2026.12.11.log",
             "notes.txt",
-            "ai-git-20261211T073104Z.log.bak",
+            "git-desktop-20261211T073104Z.log.bak",
         ];
         for name in foreign {
             std::fs::write(dir.join(name), vec![b'x'; 4096]).unwrap();
@@ -1712,19 +1712,19 @@ mod tests {
 
     #[test]
     fn owned_name_parsing_rejects_everything_else() {
-        assert!(parse_owned_name("ai-git-20261211T073104Z.log").is_some());
+        assert!(parse_owned_name("git-desktop-20261211T073104Z.log").is_some());
         assert_eq!(
-            parse_owned_name("ai-git-20261211T073104Z-7.log"),
+            parse_owned_name("git-desktop-20261211T073104Z-7.log"),
             Some(("20261211T073104Z".to_string(), 7))
         );
         for foreign in [
-            "ai-git.log",
-            "ai-git-.log",
-            "ai-git-backup.log",
-            "ai-git-20261211T073104.log",
-            "ai-git-20261211T073104Z.txt",
+            "git-desktop.log",
+            "git-desktop-.log",
+            "git-desktop-backup.log",
+            "git-desktop-20261211T073104.log",
+            "git-desktop-20261211T073104Z.txt",
             "other-20261211T073104Z.log",
-            "ai-git-20261211T073104Z-abc.log",
+            "git-desktop-20261211T073104Z-abc.log",
         ] {
             assert_eq!(
                 parse_owned_name(foreign),

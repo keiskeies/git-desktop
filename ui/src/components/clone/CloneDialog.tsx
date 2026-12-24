@@ -16,7 +16,7 @@ import { DialogBody, DialogError, Field, OptionRow } from '../common/DialogForm'
 export interface CloneDialogProps {
   open: boolean;
   /**
-   * Pre-fills the remote field. `ai-git clone <url>` sets it (2.13.4), and the
+   * Pre-fills the remote field. `git-desktop clone <url>` sets it (2.13.4), and the
    * re-clone lane of the failure dialog sets it from the damaged repository's
    * `origin` — or to null when the remote could not be resolved, which is the
    * signal for the 「未能确定远程地址」 line rather than an invitation to guess.
@@ -68,7 +68,7 @@ export function CloneDialog({ open, initialUrl, onClose }: CloneDialogProps) {
   const noticeRef = useRef<{ session: string; notice: RecloneNotice | null } | null>(null);
   const hasInitialUrl = Boolean(initialUrl && initialUrl.trim());
 
-  // Keyed on `initialUrl` as well as `open`: a second `ai-git clone <other-url>`
+  // Keyed on `initialUrl` as well as `open`: a second `git-desktop clone <other-url>`
   // while the dialog is already open is a deliberate new request, and a dialog that
   // kept the previous URL would clone the wrong repository. The notice follows the
   // same rule: a *changed* URL while open is a new request, so the old re-clone
@@ -317,7 +317,7 @@ export function CloneDialog({ open, initialUrl, onClose }: CloneDialogProps) {
         ) : null}
         <Field label={t('clone.urlLabel')} hint={t('clone.urlFormatHint')}>
           <Input
-            // When the URL arrives from `ai-git clone <url>` the field the user has
+            // When the URL arrives from `git-desktop clone <url>` the field the user has
             // nothing left to type is the destination, so focus moves there — the
             // keyboard lands on the next decision instead of on text already chosen.
             autoFocus={!hasInitialUrl}

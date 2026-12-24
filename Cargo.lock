@@ -37,39 +37,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ai-git-app"
-version = "0.1.0"
-dependencies = [
- "arboard",
- "git-core",
- "serde",
- "serde_json",
- "specta",
- "specta-typescript",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "tauri-plugin-window-state",
- "tauri-specta",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "ai-git-bench"
-version = "0.1.0"
-dependencies = [
- "git-core",
- "git2",
- "gix",
- "libc",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "alloc-no-stdlib"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1551,6 +1518,39 @@ dependencies = [
  "tracing",
  "windows-sys 0.61.2",
  "zeroize",
+]
+
+[[package]]
+name = "git-desktop-app"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "git-core",
+ "serde",
+ "serde_json",
+ "specta",
+ "specta-typescript",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tauri-plugin-window-state",
+ "tauri-specta",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "git-desktop-bench"
+version = "0.1.0"
+dependencies = [
+ "git-core",
+ "git2",
+ "gix",
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 [package]
-name = "ai-git-bench"
+name = "git-desktop-bench"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

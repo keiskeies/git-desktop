@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ai-git",
+  "productName": "git-desktop",
   "version": "0.1.0",
-  "identifier": "com.aigit.desktop",
+  "identifier": "top.keiskei.git-desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:1450",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "ai-git",
+        "title": "git-desktop",
         "width": 1440,
         "height": 900,
         "minWidth": 1100,
@@ -39,8 +39,8 @@
     ],
     "category": "DeveloperTool",
     "shortDescription": "A fast, native-feeling Git client",
-    "longDescription": "ai-git is a desktop Git client modeled on IntelliJ IDEA Git tool windows, with a snapshot-first startup, native-size memory budget and no Git protocol reimplementation.",
-    "copyright": "Copyright (c) 2026 ai-git contributors",
+    "longDescription": "git-desktop is a desktop Git client modeled on IntelliJ IDEA Git tool windows, with a snapshot-first startup, native-size memory budget and no Git protocol reimplementation.",
+    "copyright": "Copyright (c) 2026 git-desktop contributors",
     "windows": {
       "webviewInstallMode": {
         "type": "embedBootstrapper"

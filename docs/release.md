@@ -8,7 +8,7 @@
 
 审计 D4/D5 的整改选择是「保留 updater 并补齐发布侧 provisioning」（不是移除 updater）：
 
-- 打一个 `v<version>` 的 tag 后，在六个平台目标上构建并打包 ai-git；
+- 打一个 `v<version>` 的 tag 后，在六个平台目标上构建并打包 git-desktop；
 - 用 `TAURI_SIGNING_PRIVATE_KEY` 给 updater 可安装的产物签名，生成 `latest.json`（更新清单）与 `.sig` 伴生文件；
 - 生成 `SHA256SUMS.txt`、CycloneDX SBOM、GitHub build provenance attestations；
 - **创建一个草稿（draft）GitHub Release**，把上述文件全部附上；由人复验后再点发布。
@@ -55,7 +55,7 @@ tag 只在 `src-tauri` 的版本号上校验；`Cargo.toml` / `ui/package.json` 
 **如何生成 updater 密钥**（不要在仓库里留私钥）：
 
 ```bash
-npx tauri signer generate --write-keys ~/.tauri/ai-git.key --password <口令>
+npx tauri signer generate --write-keys ~/.tauri/git-desktop.key --password <口令>
 ```
 
 会在同一路径旁写出 `<path>.pub`。把 `.pub` 的内容（或 base64 形式）填进 `UPDATER_PUBKEY`，把 `.key` 的内容填进 `TAURI_SIGNING_PRIVATE_KEY`。私钥丢失或口令丢失后无法再签出可被客户端接受的更新包，这一点按 Tauri 的提示执行：备份离线保存。
@@ -94,7 +94,7 @@ publish job 下载全部 `bundles-*` 后：
 5. `scripts/supply-chain/sbom.mjs --out dist/sbom.cdx.json` 生成 CycloneDX SBOM。
 6. 在 `dist/` 里生成 `SHA256SUMS.txt`（除自身之外的所有文件，`LC_ALL=C sort`）。
 7. `actions/attest-build-provenance` 对 `dist/*` 生成 build provenance attestation。
-8. `gh release create <tag> <dist 下所有文件> --draft --verify-tag --generate-notes --title "ai-git <tag>"`，版本号含 `-` 时加 `--prerelease`。
+8. `gh release create <tag> <dist 下所有文件> --draft --verify-tag --generate-notes --title "git-desktop <tag>"`，版本号含 `-` 时加 `--prerelease`。
 
 所以最终草稿 Release 的资产是：updater 归档与 `.sig`、`latest.json`、`sbom.cdx.json`、`SHA256SUMS.txt`、dmg/deb/rpm，以及 GitHub 的 attestation 记录（attestation 不进 release 资产列表）。
 

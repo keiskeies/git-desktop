@@ -1,4 +1,4 @@
-# ai-git
+# git-desktop
 
 <p align="left">
   <a href="README.md">English</a> ·
@@ -10,7 +10,7 @@
 
 很多人第一次学 Git 就是在 IDEA 里：左边的 Commit 工具窗口、中间的 Diff 编辑器、
 底部的 Git Log 工具窗口、顶栏的分支弹窗，还有 Ctrl+K 这样的快捷键——这套工作流
-早就长在了肌肉记忆里。ai-git 想做的，就是把这套工作流原样搬进一个启动快、
+早就长在了肌肉记忆里。git-desktop 想做的，就是把这套工作流原样搬进一个启动快、
 不依赖 IDE 的桌面应用。
 
 核心原则是 **不重写 Git，只重写「使用 Git 的体验」**。Git 的语义交给 Rust 引擎
@@ -20,7 +20,7 @@
 
 ## 为什么要用 IDEA 那样的 Git 窗口
 
-| IDEA 里的 Git 习惯 | ai-git 如何保留它 |
+| IDEA 里的 Git 习惯 | git-desktop 如何保留它 |
 | --- | --- |
 | 提交是一个**停靠的工具窗口**，不是挡住代码的弹窗 | 左侧常驻 Commit 窗口，中央打开 Diff，底部是 Log；勾文件和提交都不丢上下文。 |
 | **变更列表是一棵树**，不是一列平铺的文件 | 变更按已暂存 / 未暂存 / 未跟踪分组，可按目录（Ctrl+P）或模块（Ctrl+M）组织，带三态复选框，忽略文件淡显。 |
@@ -31,7 +31,7 @@
 | **把界面调成自己的** | 主题、语言、缩放、字号、密度、对比度，Git 与 Diff 行为，外部工具，以及本仓库覆盖设置，都在设置里。 |
 
 基于 JVM 的 IDE 之所以顺手，正是因为它把这些都准备好了；但它也背着原生壳
-并不需要的启动与内存代价。ai-git 保留工作流，并从第一天起就立下硬性性能预算。
+并不需要的启动与内存代价。git-desktop 保留工作流，并从第一天起就立下硬性性能预算。
 不是每个数字都由 CI 用同一种方式把关，所以下表写明每项怎么核对（DESIGN.md §3）：
 
 | 预算 | 目标 | 核对方式 |
@@ -260,14 +260,14 @@ Esc 关闭本对话框。每一行都由按键处理器实际派发的那张快�
 ```bash
 npm ci --prefix ui
 npm run dev --prefix ui            # Vite 监听 :1450
-cargo run -p ai-git-app            # Tauri 窗口加载开发服务器
+cargo run -p git-desktop-app            # Tauri 窗口加载开发服务器
 ```
 
 也可以把前端构建后内嵌（不启动开发服务器）：
 
 ```bash
 npm run build --prefix ui
-cargo build -p ai-git-app --features custom-protocol
+cargo build -p git-desktop-app --features custom-protocol
 ```
 
 ## 质量门禁
@@ -295,7 +295,7 @@ DESIGN.md §3 的哪几行，见下面的性能基准小节。CI 无法观察的
 DTO 后重新生成 TypeScript 绑定的方法：
 
 ```bash
-cargo test -p ai-git-app export_typescript_bindings
+cargo test -p git-desktop-app export_typescript_bindings
 npm run check-bindings --prefix ui
 ```
 
@@ -314,7 +314,7 @@ runner 上三取优；阈值只为这类机器定价）。每条命令都会打�
 还是声明的代理指标：
 
 ```bash
-cargo build --release -p ai-git-bench
+cargo build --release -p git-desktop-bench
 ./target/release/bench status 100000        # 实测：热缓存 10 万文件 status < 2s
 ./target/release/bench incremental 100000   # 实测：引擎侧 scoped status < 300ms
 ./target/release/bench rss                  # 实测：引擎进程 RSS < 150MB（不含 webview）

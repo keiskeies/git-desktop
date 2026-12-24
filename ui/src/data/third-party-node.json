@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "ecosystem": "node",
-  "contentHash": "f3cf0ad2d8283ed40007d5711ea9a5a0c1b78c5935c86e50d8ba31cfad886898",
+  "contentHash": "ea6531bac1681da6e0a2c3334a8ed20fd304de5f8b74027d665ba1ee79596514",
   "sources": {
-    "cargoLock": "3f04d60082cc4fb50bd72676dc1996fce31d9d61b886aaa4d794cc3a1ce0fc2a",
-    "packageLock": "20e15ce5cf7b830f0faf981e586d83a21c00e7ca0fbcc1d56315e0e2b9a4c03e",
+    "cargoLock": "17c3bbac73d3ca4a68a32b4d432bf04c7e2ff39731c0b6b6abc45da8ff1e0dcb",
+    "packageLock": "62d4490c60637018546ee909d4a99cf002ec2b8befcf24109aee5d60160332ca",
     "cargoLockPackages": 642,
     "packageLockIncluded": 85
   },

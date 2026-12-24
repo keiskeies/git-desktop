@@ -34,7 +34,7 @@ export type DialogRequest =
   | { kind: 'push'; branch?: string; remote?: string | null; upToHere?: string | null }
   /**
    * Clone dialog. `url` pre-fills the remote field — the only reason it exists is
-   * `ai-git clone <url>` (2.13.4), where the user has already typed the URL and
+   * `git-desktop clone <url>` (2.13.4), where the user has already typed the URL and
    * retyping it in a dialog would be a pure tax.
    */
   | { kind: 'clone'; url?: string | null }

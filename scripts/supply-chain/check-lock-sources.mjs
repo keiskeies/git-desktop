@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Lockfile source-pin check for ai-git.
+ * Lockfile source-pin check for git-desktop.
  *
  * Enforces that the committed dependency lockfiles can only fetch from the official
  * registries and that every npm artifact carries an integrity hash:

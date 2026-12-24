@@ -770,7 +770,7 @@ export const api = {
   /**
    * Opens another application window (2.12.2 「Open in New Window」 / 「New
    * Window」). With `path`, the new window opens that repository exactly like
-   * `ai-git --new-window <path>`; without it, the window restores its session.
+   * `git-desktop --new-window <path>`; without it, the window restores its session.
    * Resolves with the new window's label; rejects with `error.window_limit` /
    * `error.window_open_failed` copies the engine already ships.
    */

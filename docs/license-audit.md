@@ -16,9 +16,9 @@
 
 | 输入 | 值 / 位置 |
 | --- | --- |
-| 许可声明 | `Cargo.toml:9` `license = "MIT OR Apache-2.0"`；`Cargo.toml:10` `authors = ["ai-git contributors"]` |
+| 许可声明 | `Cargo.toml:9` `license = "MIT OR Apache-2.0"`；`Cargo.toml:10` `authors = ["git-desktop contributors"]` |
 | README | `README.md:392-395`（MIT 或 Apache-2.0，二者择一） |
-| 打包版权 | `src-tauri/tauri.conf.json:43` `copyright: Copyright (c) 2026 ai-git contributors` |
+| 打包版权 | `src-tauri/tauri.conf.json:43` `copyright: Copyright (c) 2026 git-desktop contributors` |
 | Rust 清单 | `ui/src/data/third-party-rust.json`，642 条（`sources.cargoLockPackages`） |
 | Node 清单 | `ui/src/data/third-party-node.json`，85 条（`sources.packageLockIncluded`） |
 | lock 文件 | `Cargo.lock` sha256 `3f04d60082cc4fb50bd72676dc1996fce31d9d61b886aaa4d794cc3a1ce0fc2a` |
@@ -33,7 +33,7 @@
 ## 3. 版权年份与主体
 
 - `git log` 只有 3 个 commit，均为 2026-12-22，唯一作者 `keiskeies <right_way@foxmail.com>`；历史中无单独 Copyright 行。
-- 现有仓库元数据已给出版权主体写法：`Cargo.toml:10` 的 `ai-git contributors`、`src-tauri/tauri.conf.json:43` 的 `Copyright (c) 2026 ai-git contributors`。新增的根许可文件使用同一行，未杜撰公司名或额外年份。
+- 现有仓库元数据已给出版权主体写法：`Cargo.toml:10` 的 `git-desktop contributors`、`src-tauri/tauri.conf.json:43` 的 `Copyright (c) 2026 git-desktop contributors`。新增的根许可文件使用同一行，未杜撰公司名或额外年份。
 - 著作权人身份（个人/组织、是否需要把 git 作者真实身份列为权利人）需由权利方/法务在发布前确认；本复核不改变现有声明。
 - 仓库内未发现 ttf/woff/otf 等字体文件，故 NOTICE 不列字体许可；UI 中的 `FONT_ASSET_NOTE`（`ui/src/lib/thirdParty.ts:467-469`）只是文案键，不代表仓库带字体资产。
 
@@ -41,7 +41,7 @@
 
 ### 4.1 Rust
 
-642 条 = 639 个第三方 + 3 个本仓库 workspace crate（`ai-git-app`、`ai-git-bench`、`git-core`，`licenses.note.self`，MIT OR Apache-2.0）。
+642 条 = 639 个第三方 + 3 个本仓库 workspace crate（`git-desktop-app`、`git-desktop-bench`、`git-core`，`licenses.note.self`，MIT OR Apache-2.0）。
 
 | category | 条数 | 含义/代表 |
 | --- | ---: | --- |
@@ -89,7 +89,7 @@ noteKeys 分布：vendored 456；无 note 171；readException+vendored 7；self 
   3. `libgit2/deps/winhttp/COPYING.GPL` — GPL-2.0-only WITH 同一 exception，51023 字符，sha256 `d9a8038088df84fde493fa33a0f1e537252eeb9642122aa4b862690197152813`
   4. `libgit2/deps/winhttp/COPYING.LGPL` — LGPL-2.1-only，26530 字符，sha256 `dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551`
 - 上述原文已逐字节复制：`docs/license-libgit2-gpl2-with-exception.txt`、`docs/license-winhttp-gpl-2.0-with-exception.txt`、`docs/license-winhttp-lgpl-2.1.txt`、`docs/license-libgit2-sys-LICENSE-APACHE.txt`、`docs/license-libgit2-sys-LICENSE-MIT.txt`。
-- **需法务确认**：(a) 该 linking exception 的表述是否覆盖 ai-git 静态链接 libgit2 后整体分发；(b) 随 vendored 源码可能被编译的 WinHTTP 定义文件在 Windows 构建中是否实际进入产物，以及 LGPL-2.1 的源码/可替换性/通知义务如何满足；(c) 分发时必须原样保留 libgit2/COPYING 内的所有 bundled notices。
+- **需法务确认**：(a) 该 linking exception 的表述是否覆盖 git-desktop 静态链接 libgit2 后整体分发；(b) 随 vendored 源码可能被编译的 WinHTTP 定义文件在 Windows 构建中是否实际进入产物，以及 LGPL-2.1 的源码/可替换性/通知义务如何满足；(c) 分发时必须原样保留 libgit2/COPYING 内的所有 bundled notices。
 - 生成器对 libgit2-sys 有显式守卫（`scripts/licenses.mjs` 约 598-604 行：category 非预期会 throw），防止该 crate 被误判为普通 permissive；分类不会静默降级。
 
 ### 5.3 r-efi：copyleft-option 2 条
@@ -123,8 +123,8 @@ noteKeys 分布：vendored 456；无 note 171；readException+vendored 7；self 
 
 | 文件 | 来源 | bytes | sha256 |
 | --- | --- | ---: | --- |
-| `LICENSE` | 自写双许可指引 | 648 | `ac590c010226c33b9c030c7c22e5e104bf77d962a65ee373c599a8ac2b3ef953` |
-| `LICENSE-MIT` | 标准 MIT 文本，版权行 2026 ai-git contributors | 1076 | `b4583dfedcc4c50c1f4f7e8261940a861cebafa5a3dc3fc7136abcc53b677aa7` |
+| `LICENSE` | 自写双许可指引 | 663 | `141783e7e5bf074e54e8eac3778bfc69dc7d64df1c41301f62e3b0ae77e6f62a` |
+| `LICENSE-MIT` | 标准 MIT 文本，版权行 2026 git-desktop contributors | 1081 | `a15959e95ea00e98f34c3d28428c58c1803ec13f9bb5fb77658784d68f20ce01` |
 | `LICENSE-APACHE` | https://www.apache.org/licenses/LICENSE-2.0.txt 原文（未改写） | 11358 | `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30` |
 | `NOTICE` | 自写汇总 | — | 以文件为准 |
 | `docs/license-libgit2-gpl2-with-exception.txt` | libgit2-sys 0.18.8+1.9.7 / libgit2/COPYING | 72970 | `e0938121c0554985fe17196ac38fc590d149268e9c46e0c0e7a2eae1354fae71` |
@@ -168,10 +168,10 @@ noteKeys 分布：vendored 456；无 note 171；readException+vendored 7；self 
 | --- | --- | --- |
 | 1 | 2 个 unknown：`target-lexicon 0.13.5`（Apache-2.0 WITH LLVM-exception）、`webpki-root-certs 1.0.12`（CDLA-Permissive-2.0） | 根因是生成器映射缺失；文本已复制；须法务确认是否可接受 |
 | 2 | MPL-2.0 6 crate 的文件级义务接受度；`selectors 0.41.0` 无本地 LICENSE 正文 | 5 个有本地文本，1 个待补全文 |
-| 3 | `libgit2-sys` 的 GPL-2.0-only + libgit2 linking exception 是否覆盖 ai-git 的静态链接；WinHTTP LGPL-2.1 的处理 | 文本已复制，需法律分析 |
+| 3 | `libgit2-sys` 的 GPL-2.0-only + libgit2 linking exception 是否覆盖 git-desktop 的静态链接；WinHTTP LGPL-2.1 的处理 | 文本已复制，需法律分析 |
 | 4 | `r-efi` 的 MIT OR Apache-2.0 OR LGPL-2.1-or-later 三选一如何固定/说明 | 未在仓库固化选支 |
 | 5 | LLVM-exception 组合（7 条）与 target-lexicon 的 exception 表述 | 文本已备，当前清单 spdx 已保留组合 |
-| 6 | 版权主体与年份（`ai-git contributors`、2026），以及 `src-tauri/tauri.conf.json:43` 的版权行 | 与 Cargo.toml 一致，主体仍需权利方确认 |
+| 6 | 版权主体与年份（`git-desktop contributors`、2026），以及 `src-tauri/tauri.conf.json:43` 的版权行 | 与 Cargo.toml 一致，主体仍需权利方确认 |
 | 7 | 发布物附带的许可文本范围与位置（安装包、UI、发布附件） | 当前 bundle 未含，UI 无全文 |
 | 8 | 生成器 unknown / copyleft gate 的内部流程 | 本次未改；建议见 §7 |
 

@@ -868,7 +868,7 @@ if (process.argv.includes('--self-test')) {
   const { violations, checked } = compareContracts(rust, parseTypeScript(read('ui/src/api/types.ts')));
   const { registered, missing } = checkRegistry(read('src-tauri/src/main.rs'), read('ui/src/api/bindings.ts'));
   for (const name of missing) {
-    violations.push('bindings.ts: ' + name + ' is registered with specta but absent from the generated file (re-run: cargo test -p ai-git-app export_typescript_bindings)');
+    violations.push('bindings.ts: ' + name + ' is registered with specta but absent from the generated file (re-run: cargo test -p git-desktop-app export_typescript_bindings)');
   }
   if (violations.length) {
     console.error('bindings: ' + violations.length + ' wire-contract problem(s) across ' + checked + ' mirrored types:');

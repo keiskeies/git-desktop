@@ -38,8 +38,8 @@ D37 词汇的分界：
 
 | 构建 | 命令 | React | DevTools | 用于 |
 |---|---|---|---|---|
-| 开发 | `cargo run -p ai-git-app` | dev（Vite devUrl :1450） | 有 | A1–A4 的 DevTools/Profiler 步骤 |
-| QA（推荐发布前用） | `npm run build --prefix ui` + `cargo run -p ai-git-app --features custom-protocol --release` | prod | **默认没有**，见下 | 结论要写进发布说明时 |
+| 开发 | `cargo run -p git-desktop-app` | dev（Vite devUrl :1450） | 有 | A1–A4 的 DevTools/Profiler 步骤 |
+| QA（推荐发布前用） | `npm run build --prefix ui` + `cargo run -p git-desktop-app --features custom-protocol --release` | prod | **默认没有**，见下 | 结论要写进发布说明时 |
 | 发布产物 | `npx tauri build` | prod | 无 | 只跑不需要 DevTools 的目测步骤 |
 
 DevTools 的可用性不是我推测的：`tauri-runtime-wry` 把整块 devtools 实现门在
@@ -56,7 +56,7 @@ DevTools 的可用性不是我推测的：`tauri-runtime-wry` 把整块 devtools
 所以人工验收做一次就留着反复用：
 
 ```bash
-cargo build --release -p ai-git-bench
+cargo build --release -p git-desktop-bench
 
 # 10 万文件 + 脏/未跟踪子集（§3 全量 status / 增量 status / 空闲 RSS 三行的同一夹具）
 BENCH_DIR=D:/bench/100k ./target/release/bench status 100000
@@ -170,7 +170,7 @@ git -C D:/bench/100k add big.txt && git -C D:/bench/100k commit -q -m "10k line 
 | # | 行 / 预算 | 闸门测了 | 人工补的那一半 | 判定 |
 |---|---|---|---|---|
 | B1 | 冷启动 TTI < 300ms | 新进程里的引擎半（`cold-open`，500 000 提交 + 10 万文件夹具） | 真实窗口首绘 | 关掉应用，`BENCH_DIR=D:/bench/cold` 开仓后启动发布产物，从进程起来到「看到 tab/变更树」——录屏帧计数；OS 页缓存无法在共享 runner 丢弃，所以 CI 永远测不到这一半 |
-| B2 | 空闲 RSS < 150MB | 引擎子进程私有字节（`rss`） | **整机进程树** | 开一个仓后无操作 60s，任务管理器按「提交大小/专用工作集」看 ai-git + WebView2 全部相关进程之和；表里明写 Tauri/webview 进程在 scope 声明之外 |
+| B2 | 空闲 RSS < 150MB | 引擎子进程私有字节（`rss`） | **整机进程树** | 开一个仓后无操作 60s，任务管理器按「提交大小/专用工作集」看 git-desktop + WebView2 全部相关进程之和；表里明写 Tauri/webview 进程在 scope 声明之外 |
 | B3 | 打开 Diff 后内存 < 300MB | 引擎侧 10k 行双侧 DTO 模型（`diff-rss`） | webview 双栏渲染 | 开 2.2 造的双栏 10k 行 diff，看进程树增量；再连开 5 个大 diff 看是否只增不减（不回收即泄漏） |
 | B4 | 增量 status < 300ms | 引擎侧 scoped status（`incremental`） | watcher → 界面出现变更 | 在 10 万文件夹具里改一个文件，录屏帧计数到「该文件出现在变更段」；表里明写最后一环是 webview |
 | B5 | Log 滚动 60fps | 1000 条/页取数 < 100ms（`log`） | 帧率本身 | 用 `D:/bench/1m` 开仓，Ctrl+End 一路拖到底，帧时间戳 ≤ 16.7ms；表里点名「60fps 本身人工在 100 万提交仓库滚动验证」 |

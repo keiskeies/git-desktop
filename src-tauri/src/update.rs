@@ -706,20 +706,20 @@ impl Lane {
                         self.inner
                             .plugin
                             .store(true, std::sync::atomic::Ordering::Relaxed);
-                        tracing::info!(target: "ai_git::update", endpoints = provisioned.endpoints.len(), "self-update provisioned");
+                        tracing::info!(target: "git_desktop::update", endpoints = provisioned.endpoints.len(), "self-update provisioned");
                         true
                     }
                     // Registration failed, so there is no plugin state and every
                     // later call must refuse rather than reach `updater_builder()`
                     // and panic. Reported as unavailable, never as "up to date".
                     Err(error) => {
-                        tracing::error!(target: "ai_git::update", error = %error, "updater plugin rejected");
+                        tracing::error!(target: "git_desktop::update", error = %error, "updater plugin rejected");
                         false
                     }
                 }
             }
             other => {
-                tracing::info!(target: "ai_git::update", state = %other.describe(), "self-update disabled for this build");
+                tracing::info!(target: "git_desktop::update", state = %other.describe(), "self-update disabled for this build");
                 false
             }
         }
@@ -1042,7 +1042,7 @@ pub async fn check(
             // update available".
             let reason = describe_build_failure(&build_failure);
             status.held = Some(build_failure_key(&build_failure).to_string());
-            tracing::warn!(target: "ai_git::update", reason = %reason, "updater unavailable");
+            tracing::warn!(target: "git_desktop::update", reason = %reason, "updater unavailable");
             return status;
         }
     };
@@ -1060,7 +1060,7 @@ pub async fn check(
         Err(error) => {
             status.checked = true;
             status.held = Some(check_failure(&error).to_string());
-            tracing::warn!(target: "ai_git::update", error = %error, "update check failed");
+            tracing::warn!(target: "git_desktop::update", error = %error, "update check failed");
             return status;
         }
     };
@@ -1349,7 +1349,7 @@ fn emit_failure(app: &AppHandle, version: Option<&str>, kind: UpdateFailDto) {
 
 fn emit(app: &AppHandle, payload: UpdateProgressDto) {
     if let Err(error) = app.emit(UPDATE_PROGRESS_EVENT, payload) {
-        tracing::debug!(target: "ai_git::update", error = %error, "progress listener absent");
+        tracing::debug!(target: "git_desktop::update", error = %error, "progress listener absent");
     }
 }
 
@@ -1415,7 +1415,7 @@ pub async fn download(app: AppHandle, lane: Lane) -> Result<UpdateStatusDto, Api
         Ok(updater) => updater,
         Err(build_failure) => {
             let reason = describe_build_failure(&build_failure);
-            tracing::warn!(target: "ai_git::update", reason = %reason, "updater unavailable");
+            tracing::warn!(target: "git_desktop::update", reason = %reason, "updater unavailable");
             return Err(failure(
                 &lane,
                 &ApiError::new("update.check", build_failure_key(&build_failure))
@@ -1510,7 +1510,7 @@ pub async fn download(app: AppHandle, lane: Lane) -> Result<UpdateStatusDto, Api
             let kind = failure_kind(&error);
             let reason = error.to_string();
             emit_failure(&app, Some(&announced), kind);
-            tracing::warn!(target: "ai_git::update", version = %announced, kind = ?kind, "update download failed");
+            tracing::warn!(target: "git_desktop::update", version = %announced, kind = ?kind, "update download failed");
             return Err(failure(
                 &lane,
                 &ApiError::new("update.install", install_key(kind)).with_context(reason),
@@ -1588,7 +1588,7 @@ pub fn install(
         // bytes are already gone, so a second press must re-download rather than
         // silently "succeed" again.
         Ok(()) => {
-            tracing::info!(target: "ai_git::update", version = %staged_version, relaunch, "update installed");
+            tracing::info!(target: "git_desktop::update", version = %staged_version, relaunch, "update installed");
             Ok(OkDto::new())
         }
         Err(error) => {
@@ -1804,10 +1804,10 @@ mod tests {
     fn config_with(updater: Option<serde_json::Value>) -> tauri::utils::config::Config {
         let json = match updater {
             Some(value) => format!(
-                "{{\"identifier\":\"com.aigit.desktop\",\"plugins\":{{\"updater\":{}}}}}",
+                "{{\"identifier\":\"top.keiskei.git-desktop\",\"plugins\":{{\"updater\":{}}}}}",
                 value
             ),
-            None => "{\"identifier\":\"com.aigit.desktop\"}".to_string(),
+            None => "{\"identifier\":\"top.keiskei.git-desktop\"}".to_string(),
         };
         serde_json::from_str(&json).expect("minimal config parses")
     }

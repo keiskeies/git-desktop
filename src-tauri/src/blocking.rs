@@ -105,7 +105,7 @@ pub(crate) fn drain_lanes_for_quit() {
         // One line, because the fact a support report needs is 「the quit did not wait for
         // git」, not per-lane bookkeeping. The lanes that expired already logged their own
         // live thread counts from inside `wait_drained`.
-        tracing::warn!(target: "ai_git::shutdown", "quitting with git work still running");
+        tracing::warn!(target: "git_desktop::shutdown", "quitting with git work still running");
     }
 }
 
