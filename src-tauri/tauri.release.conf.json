@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": ""
+  },
+  "bundle": {
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "__UPDATER_PUBKEY__",
+      "endpoints": [
+        "__UPDATER_ENDPOINT__"
+      ]
+    }
+  }
+}

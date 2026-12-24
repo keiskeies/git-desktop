@@ -66,6 +66,18 @@ pub struct CommitRequest {
     /// safe degradation: the commit keeps git's own single-path behaviour rather than
     /// removing something nobody asked for.
     pub removals: Vec<RepoPath>,
+    /// Paths whose selected row was the *staged* row only (D1).
+    ///
+    /// The write lane must take the index entry as-is for these paths instead of
+    /// staging the working tree again. A path can show two rows at once after a
+    /// staged edit followed by an unstaged one (`MM a.txt`); committing the staged
+    /// row must carry only the staged half, and the unstaged half must survive in
+    /// the work tree. `paths` still lists the path so the tree is built from it;
+    /// this set only says where the content comes from.
+    ///
+    /// Empty for every caller that has not adopted stage-aware selection, which
+    /// keeps the legacy behaviour: the path is staged from the working tree first.
+    pub staged_only: Vec<RepoPath>,
     pub sign_off: bool,
     /// Per-commit author override (2.11.2 "提交他人改动"); committer stays the
     /// configured identity so history records who actually committed.
@@ -174,6 +186,7 @@ impl CommitRequest {
             amend_options,
             paths,
             removals,
+            staged_only: Vec::new(),
             sign_off: extras.sign_off,
             author_override: extras.author,
             run_hooks: extras.run_hooks,

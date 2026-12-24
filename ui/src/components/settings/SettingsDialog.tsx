@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { App as AntApp, Button, Checkbox, Input, InputNumber, Modal, Radio, Select, Spin, Tabs } from 'antd';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { App as AntApp, Button, Checkbox, Input, InputNumber, Modal, Radio, Select, Spin } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { FolderOpenOutlined } from '@ant-design/icons';
 import { useTourStore } from '../../store/tourStore';
@@ -116,6 +117,8 @@ export function SettingsDialog({ open, section, onClose }: SettingsDialogProps) 
   // the dialog reading the key without it would say 「larger than this version
   // reads ()」 where the banner says the two numbers.
   const errorContext = useSettingsStore((state) => state.errorContext);
+  const saveError = useSettingsStore((state) => state.saveError);
+  const saveErrorContext = useSettingsStore((state) => state.saveErrorContext);
   const load = useSettingsStore((state) => state.load);
   const patch = useSettingsStore((state) => state.patch);
   const patchRepositoryOverride = useSettingsStore((state) => state.patchRepositoryOverride);
@@ -123,10 +126,15 @@ export function SettingsDialog({ open, section, onClose }: SettingsDialogProps) 
   const clearRepositoryOverrides = useSettingsStore((state) => state.clearRepositoryOverrides);
   const replace = useSettingsStore((state) => state.replace);
   const save = useSettingsStore((state) => state.save);
+  const retrySave = useSettingsStore((state) => state.retrySave);
+  const cancelChanges = useSettingsStore((state) => state.cancelChanges);
   const resetToDefaults = useSettingsStore((state) => state.resetToDefaults);
   const openDialog = useUiStore((state) => state.openDialog);
 
   const [activeKey, setActiveKey] = useState<SettingsSection>(section);
+  /** Sections opened in this dialog session; a pane mounts on first visit, then stays
+   *  mounted so in-page edits survive navigating away and back. */
+  const [visitedKeys, setVisitedKeys] = useState<SettingsSection[]>([section]);
   const [baseline, setBaseline] = useState<Settings | null>(null);
   const [protectedText, setProtectedText] = useState('');
   /** The repository tab's buffer for the protected-branch *override* (2.13.1 作用域). */
@@ -139,15 +147,44 @@ export function SettingsDialog({ open, section, onClose }: SettingsDialogProps) 
   useEffect(() => {
     if (!open) return;
     setActiveKey(section);
-    setBaseline(settings);
+    setVisitedKeys([section]);
     setProtectedText(settings.git.protectedBranches.join('\n'));
     // The override buffer mirrors the *override*, not the effective list: an
     // absent key is an empty editor, and 恢复全局 empties it again (2.13.1).
     setOverrideProtectedText(repoRoot ? (settings.repositories[repoRoot]?.protectedBranches ?? []).join('\n') : '');
-    if (!loaded) void load();
-    // Baseline is captured once per open; live edits must not reset the form.
+    // Baseline is captured once per open; live edits must not reset the form. A
+    // dialog opened before the startup read finished has no baseline yet: the
+    // effect below fills it in when the document arrives, instead of this one
+    // re-running on `loaded` and throwing away edits and the chosen section.
+    if (loaded) setBaseline(settings);
+    else {
+      setBaseline(null);
+      void load();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, section, loaded, load]);
+  }, [open]);
+
+  // Requesting another section while the dialog is open moves to it (and mounts
+  // its pane once); in-dialog tab clicks use the local setter and never re-seed.
+  useEffect(() => {
+    if (!open) return;
+    setActiveKey(section);
+    setVisitedKeys((visited) => (visited.includes(section) ? visited : [...visited, section]));
+  }, [open, section]);
+
+  // The startup read was still running when the dialog opened: adopt its
+  // document as the baseline the moment it lands, before any edit was made.
+  useEffect(() => {
+    if (!open || baseline !== null || loading) return;
+    // A read still starting (error null, not loaded) must not be mistaken for
+    // its answer; a refused read leaves `loaded` false for good and still has
+    // to seed the defaults the form is showing, so 取消 can restore them.
+    if (!loaded && error === null) return;
+    setBaseline(settings);
+    setProtectedText(settings.git.protectedBranches.join('\n'));
+    setOverrideProtectedText(repoRoot ? (settings.repositories[repoRoot]?.protectedBranches ?? []).join('\n') : '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, loaded, loading, error, baseline]);
 
   const patchAppearance = (next: Partial<AppearanceSettings>) =>
     patch((current) => ({ ...current, appearance: { ...current.appearance, ...next } }));
@@ -337,101 +374,112 @@ const VIEW_MODE_OPTIONS: { value: DiffViewMode; key: string }[] = [
         label: t('settings.appearance'),
         children: (
           <div className="ag-settings-section">
-            <Field label={t('settings.theme')}>
-              <div className="ag-settings-inline">
+            <section className="ag-settings-group">
+              <h3 className="ag-settings-group-title">{t('settings.displayGroup')}</h3>
+              <Field label={t('settings.uiScale')} hint={t('settings.uiScaleHint')}>
+                <div className="ag-settings-inline">
+                  <InputNumber
+                    className="ag-settings-number"
+                    min={UI_SCALE_MIN * 100}
+                    max={UI_SCALE_MAX * 100}
+                    step={10}
+                    size="small"
+                    value={Math.round(settings.appearance.uiScale * 100)}
+                    onChange={(value) =>
+                      patchAppearance({
+                        uiScale:
+                          typeof value === 'number'
+                            ? Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, value / 100))
+                            : 1,
+                      })
+                    }
+                    suffix="%"
+                  />
+                  {globalScalarMarker('uiScale')}
+                </div>
+              </Field>
+              <Field label={t('settings.fontSize')} hint={t('settings.fontSizeHint')}>
+                <div className="ag-settings-inline">
+                  <InputNumber
+                    className="ag-settings-number"
+                    min={FONT_SIZE_MIN}
+                    max={FONT_SIZE_MAX}
+                    step={1}
+                    size="small"
+                    value={settings.appearance.fontSize}
+                    onChange={(value) =>
+                      patchAppearance({
+                        fontSize:
+                          typeof value === 'number' ? value : FONT_SIZE_DEFAULT,
+                      })
+                    }
+                    suffix="px"
+                  />
+                </div>
+              </Field>
+            </section>
+            <section className="ag-settings-group">
+              <h3 className="ag-settings-group-title">{t('settings.theme')}</h3>
+              <Field label={t('settings.theme')}>
+                <div className="ag-settings-inline">
+                  <Radio.Group
+                    value={settings.appearance.theme}
+                    onChange={(event) => patchAppearance({ theme: event.target.value as SettingsTheme })}
+                  >
+                    <Radio value="light">{t('shell.light')}</Radio>
+                    <Radio value="dark">{t('shell.dark')}</Radio>
+                    <Radio value="system">{t('shell.system')}</Radio>
+                  </Radio.Group>
+                  {globalScalarMarker('theme')}
+                </div>
+              </Field>
+              <Field label={t('settings.language')}>
+                <Select
+                  value={settings.appearance.language}
+                  onChange={(value) => patchAppearance({ language: value as LanguageMode })}
+                  // System first, then every catalog language by its endonym —
+                  // 9 options no longer fit a radio row (the endonym is deliberate:
+                  // a user lost in unreadable copy still recognises their own
+                  // language's name in its own script).
+                  options={[
+                    { value: 'system', label: t('shell.system') },
+                    ...LANGUAGES.map((entry) => ({ value: entry.mode, label: `${entry.endonym} (${entry.code})` })),
+                  ]}
+                />
+              </Field>
+              <Field label={t('settings.contrast')} hint={t('settings.contrastHint')}>
                 <Radio.Group
-                  value={settings.appearance.theme}
-                  onChange={(event) => patchAppearance({ theme: event.target.value as SettingsTheme })}
+                  value={settings.appearance.contrast}
+                  onChange={(event) => {
+                    // A plain appearance write (2.13.1): settingsStore.patch →
+                    // applyAppearance → appStore.setContrastMode, which writes the
+                    // ai-git.contrast pre-paint cache and repaints this session.
+                    // `system` withdraws the choice, so prefers-contrast decides
+                    // again live and at next startup; 取消 rolls it back with the
+                    // rest of the form because the value now lives in the document.
+                    patchAppearance({ contrast: event.target.value as ContrastMode });
+                  }}
                 >
-                  <Radio value="light">{t('shell.light')}</Radio>
-                  <Radio value="dark">{t('shell.dark')}</Radio>
-                  <Radio value="system">{t('shell.system')}</Radio>
+                  <Radio value="system">{t('settings.contrastSystem')}</Radio>
+                  <Radio value="standard">{t('settings.contrastStandard')}</Radio>
+                  <Radio value="high">{t('settings.contrastHigh')}</Radio>
                 </Radio.Group>
-                {globalScalarMarker('theme')}
-              </div>
-            </Field>
-            <Field label={t('settings.language')}>
-              <Select
-                value={settings.appearance.language}
-                onChange={(value) => patchAppearance({ language: value as LanguageMode })}
-                // System first, then every catalog language by its endonym —
-                // 9 options no longer fit a radio row (the endonym is deliberate:
-                // a user lost in unreadable copy still recognises their own
-                // language's name in its own script).
-                options={[
-                  { value: 'system', label: t('shell.system') },
-                  ...LANGUAGES.map((entry) => ({ value: entry.mode, label: `${entry.endonym} (${entry.code})` })),
-                ]}
-              />
-            </Field>
-            <Field label={t('settings.uiScale')} hint={t('settings.uiScaleHint')}>
-              <div className="ag-settings-inline">
-                <InputNumber
-                  min={UI_SCALE_MIN * 100}
-                  max={UI_SCALE_MAX * 100}
-                  step={10}
+              </Field>
+            </section>
+            <section className="ag-settings-group">
+              <h3 className="ag-settings-group-title">{t('settings.density')}</h3>
+              <Field label={t('settings.density')}>
+                <Select
                   size="small"
-                  value={Math.round(settings.appearance.uiScale * 100)}
-                  onChange={(value) =>
-                    patchAppearance({
-                      uiScale:
-                        typeof value === 'number'
-                          ? Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, value / 100))
-                          : 1,
-                    })
-                  }
-                  suffix="%"
+                  value={settings.appearance.density}
+                  onChange={(value) => patchAppearance({ density: value as Density })}
+                  options={[
+                    { value: 'compact', label: t('settings.densityCompact') },
+                    { value: 'comfortable', label: t('settings.densityComfortable') },
+                  ]}
                 />
-                {globalScalarMarker('uiScale')}
-              </div>
-            </Field>
-            <Field label={t('settings.fontSize')} hint={t('settings.fontSizeHint')}>
-              <div className="ag-settings-inline">
-                <InputNumber
-                  min={FONT_SIZE_MIN}
-                  max={FONT_SIZE_MAX}
-                  step={1}
-                  size="small"
-                  value={settings.appearance.fontSize}
-                  onChange={(value) =>
-                    patchAppearance({
-                      fontSize:
-                        typeof value === 'number' ? value : FONT_SIZE_DEFAULT,
-                    })
-                  }
-                  suffix="px"
-                />
-              </div>
-            </Field>
-            <Field label={t('settings.density')}>
-              <Select
-                size="small"
-                value={settings.appearance.density}
-                onChange={(value) => patchAppearance({ density: value as Density })}
-                options={[
-                  { value: 'compact', label: t('settings.densityCompact') },
-                  { value: 'comfortable', label: t('settings.densityComfortable') },
-                ]}
-              />
-            </Field>
-            <Field label={t('settings.contrast')} hint={t('settings.contrastHint')}>
-              <Radio.Group
-                value={settings.appearance.contrast}
-                onChange={(event) => {
-                  // A plain appearance write (2.13.1): settingsStore.patch →
-                  // applyAppearance → appStore.setContrastMode, which writes the
-                  // ai-git.contrast pre-paint cache and repaints this session.
-                  // `system` withdraws the choice, so prefers-contrast decides
-                  // again live and at next startup; 取消 rolls it back with the
-                  // rest of the form because the value now lives in the document.
-                  patchAppearance({ contrast: event.target.value as ContrastMode });
-                }}
-              >
-                <Radio value="system">{t('settings.contrastSystem')}</Radio>
-                <Radio value="standard">{t('settings.contrastStandard')}</Radio>
-                <Radio value="high">{t('settings.contrastHigh')}</Radio>
-              </Radio.Group>
-            </Field>
+              </Field>
+            </section>
             {/* 2.13.2 「之后可从设置页重新进入」: the tour's real door. Closing first is
                 not politeness — the tour points at the interface this dialog covers, so
                 a tour launched over a closed settings window would spotlight a modal. */}
@@ -999,8 +1047,49 @@ const VIEW_MODE_OPTIONS: { value: DiffViewMode; key: string }[] = [
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings, t, protectedText, overrideProtectedText, repoId, repoRoot, trustReport, privacyDirs, privacyLoading, privacyError]);
 
+  /** Selecting a section mounts its pane on first visit and keeps it mounted afterwards. */
+  const selectSection = (next: SettingsSection) => {
+    setActiveKey(next);
+    setVisitedKeys((visited) => (visited.includes(next) ? visited : [...visited, next]));
+  };
+
+  /** Vertical tablist keyboard model: arrows wrap, Home/End jump, focus follows selection. */
+  const handleNavKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const keys = appearanceItems.map((item) => item.key as SettingsSection);
+    const index = keys.indexOf(activeKey);
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowDown') nextIndex = (index + 1) % keys.length;
+    else if (event.key === 'ArrowUp') nextIndex = (index - 1 + keys.length) % keys.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = keys.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const next = keys[nextIndex];
+    selectSection(next);
+    document.getElementById(`ag-settings-tab-${next}`)?.focus();
+  };
+
   const cancel = () => {
-    if (baseline) replace(baseline);
+    // 取消 must undo what the 600 ms debounce already put on disk, not just the
+    // form: the store clears the pending timer and writes the baseline back.
+    if (baseline) {
+      void cancelChanges(baseline).then((restored) => {
+        // The dialog closes here, so its error line is gone before a failed
+        // write-back could be read: tell the user in the toast the rest of the
+        // app uses for a settings write refusal. A failed startup read is not
+        // this case — the banner already says the document is unreadable.
+        if (restored || !loaded) return;
+        const state = useSettingsStore.getState();
+        const key = state.saveError ?? 'settings.saveFailed';
+        message.error(
+          t(key, {
+            defaultValue: key,
+            ...(state.saveErrorContext ? { context: state.saveErrorContext } : {}),
+          }),
+        );
+      });
+    }
     onClose();
   };
 
@@ -1053,7 +1142,7 @@ const VIEW_MODE_OPTIONS: { value: DiffViewMode; key: string }[] = [
       title={t('settings.title')}
       onCancel={cancel}
       /* 固定百分比尺寸：宽度 72% 窗口宽，高度 82vh（.ag-settings-modal）；
-         正文在页签内容区内部滚动，底部按钮行钉在弹窗底部。 */
+         正文在左导航右侧的内容区内部滚动，底部按钮行钉在弹窗底部。 */
       centered
       className="ag-settings-modal"
       width="72%"
@@ -1084,12 +1173,51 @@ const VIEW_MODE_OPTIONS: { value: DiffViewMode; key: string }[] = [
         </div>
       }
     >
-      <Tabs
-        activeKey={activeKey}
-        onChange={(key) => setActiveKey(key as SettingsSection)}
-        items={appearanceItems}
-        size="small"
-      />
+      <div className="ag-settings-layout">
+        <div
+          className="ag-settings-nav"
+          role="tablist"
+          aria-orientation="vertical"
+          aria-label={t("settings.title")}
+          onKeyDown={handleNavKeyDown}
+        >
+          {appearanceItems.map((item) => (
+            <button
+              key={item.key}
+              id={`ag-settings-tab-${item.key}`}
+              type="button"
+              role="tab"
+              aria-selected={activeKey === item.key}
+              aria-controls={
+                visitedKeys.includes(item.key as SettingsSection)
+                  ? `ag-settings-panel-${item.key}`
+                  : undefined
+              }
+              tabIndex={activeKey === item.key ? 0 : -1}
+              className={`ag-settings-nav-item${activeKey === item.key ? ' is-active' : ''}`}
+              onClick={() => selectSection(item.key as SettingsSection)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div className="ag-settings-content">
+          {appearanceItems.map((item) =>
+            visitedKeys.includes(item.key as SettingsSection) ? (
+              <div
+                key={item.key}
+                id={`ag-settings-panel-${item.key}`}
+                role="tabpanel"
+                aria-labelledby={`ag-settings-tab-${item.key}`}
+                className="ag-settings-pane"
+                hidden={activeKey !== item.key}
+              >
+                {item.children}
+              </div>
+            ) : null,
+          )}
+        </div>
+      </div>
       {/* `errorContext` rides the interpolation for the refusals that carry a
           number — `settings.over_cap` names the cap the document was held to,
           and without it this line renders the copy's placeholder verbatim.
@@ -1097,6 +1225,23 @@ const VIEW_MODE_OPTIONS: { value: DiffViewMode; key: string }[] = [
       <DialogError
         text={error ? t(error, { defaultValue: error, ...(errorContext ? { context: errorContext } : {}) }) : null}
       />
+      {/* A debounced write that failed is shown here, beside 重试. It is a separate
+          store field from `error` so an unreadable document is still only the
+          banner's concern. */}
+      {saveError ? (
+        <div className="ag-settings-save-error">
+          <DialogError
+            text={t(saveError, {
+              defaultValue: saveError,
+              ...(saveErrorContext ? { context: saveErrorContext } : {}),
+            })}
+            detail={saveErrorContext}
+          />
+          <Button size="small" onClick={() => void retrySave()}>
+            {t('settings.documentRetry')}
+          </Button>
+        </div>
+      ) : null}
       <div className="ag-dialog-hint">{t('settings.scopeHint')}</div>
     </Modal>
   );

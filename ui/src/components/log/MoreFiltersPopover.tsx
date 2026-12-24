@@ -134,8 +134,11 @@ export function MoreFiltersPopover({ section }: { section: MoreFilterSection }) 
   const pathsGroup = (
     <div className="ag-more-filters-group">
       <div className="ag-more-filters-label">{t('log.moreFiltersPaths')}</div>
+      {/* 弹层里的输入框跟同一面板的 date / chip / clear 一样走 32 档。
+          AntD 的 small 是 26、default 是 28——两者都不属于「工具条密集区」的
+          28，所以这里用 large（controlHeightLG 已在 antdTheme 钉到 32）。 */}
       <Input
-        size="small"
+        size="large"
         className="ag-more-filters-path"
         placeholder={t('log.moreFiltersPathPlaceholder')}
         value={draft}

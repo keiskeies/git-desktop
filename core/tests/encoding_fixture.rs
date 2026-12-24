@@ -622,17 +622,17 @@ fn a_raw_cp936_index_entry_is_planted_accepted_and_octal_quoted_by_git_itself() 
 /// otherwise ordinary repository takes the repository open (and with it the tab,
 /// since the panic crosses `RepoRouter::open` → the session) down as a process
 /// panic instead of an error frame the UI can show. One legacy file must not take
-/// the app down for the other thousand. NOT fixed here — the fix belongs in the
-/// engine (decode lossily as the CLI lane already does, or answer `Err`), and the
-/// house rule forbids engine changes in this file.
+/// the app down for the other thousand. The engine fix (below) decodes the name
+/// lossily as the CLI lane already does, and leaves the index bytes alone.
 ///
 /// The body asserts the *wanted* behavior — opening and snapshotting answer
-/// (either `Ok` or a graceful `Err`), never panic — which is exactly why this test
-/// is `#[ignore]`d rather than passing. Un-ignore it when the engine fixes the
-/// panic and it should go green as-is.
+/// (either `Ok` or a graceful `Err`), never panic. Fixed 2026-12-23: the gix
+/// status lane rebuilds its in-memory index state with the non-UTF-8 path bytes
+/// lossily decoded to U+FFFD (never written back), and the git2 staged-half
+/// reader uses `DiffFile::path_bytes()` instead of the panicking `path()`
+/// conversion, so opening and snapshotting now publish rows under the
+/// documented lossy name with the index bytes untouched.
 #[test]
-#[ignore = "engine defect, measured 2026-12-13 in .tmp/encoding-int.log: gix-path \
-             convert.rs:135 panics on an ill-formed-UTF-8 index entry (see doc comment)"]
 fn a_raw_cp936_index_entry_answers_gracefully_instead_of_panicking() {
     let fixture = Fixture::new();
     let blob = fixture.git_with_stdin(&["hash-object", "-w", "--stdin"], b"legacy\n");
@@ -647,10 +647,10 @@ fn a_raw_cp936_index_entry_answers_gracefully_instead_of_panicking() {
     fixture.git(&["read-tree", &tree]);
 
     let router = router();
-    // Today this line panics inside the gix status lane. When the engine is fixed
-    // it will answer `Ok`/`Err` and the snapshot below will show the row published
-    // under the documented lossy decode (U+FFFD), index bytes left untouched — the
-    // two claims this pair of tests exists to enforce.
+    // This line used to panic inside the gix status lane. It now answers `Ok` and
+    // the snapshot below shows the row published under the documented lossy decode
+    // (U+FFFD), index bytes left untouched — the two claims this pair of tests
+    // exists to enforce.
     let repo_id = open(&router, &fixture);
     grant(&router, &repo_id);
     let snapshot = router.snapshot(&repo_id).expect("graceful answer");
@@ -667,6 +667,70 @@ fn a_raw_cp936_index_entry_answers_gracefully_instead_of_panicking() {
         contains_sub(&after, &[0xD6, 0xD0, 0xCE, 0xC4, b'.', b't', b'x', b't']),
         "a snapshot must not rewrite index path bytes, got {after:02x?}"
     );
+}
+
+/// Two legacy (non-UTF-8) index names at once: the lossy rebuild must handle
+/// more than the single planted name the expected-value test uses, and the
+/// read-only calls the UI makes after a snapshot (refresh, the two diff reads)
+/// must answer instead of panicking. Distinct byte lengths keep the two lossy
+/// names apart in the change map (2 vs 4 U+FFFD before `.txt`).
+#[test]
+fn two_legacy_names_and_the_followup_reads_stay_graceful() {
+    let fixture = Fixture::new();
+    let blob = fixture.git_with_stdin(&["hash-object", "-w", "--stdin"], b"legacy\n");
+    let seed_blob = fixture
+        .git(&["rev-parse", "HEAD:seed.txt"])
+        .trim()
+        .to_string();
+    let mut tree_in = format!("100644 blob {seed_blob}\tseed.txt\n").into_bytes();
+    // CP936 "中.txt" (D6 D0) and "中文.txt" (D6 D0 CE C4).
+    for name in [&[0xD6u8, 0xD0][..], &[0xD6, 0xD0, 0xCE, 0xC4][..]] {
+        tree_in.extend_from_slice(format!("100644 blob {blob}\t").as_bytes());
+        tree_in.extend_from_slice(name);
+        tree_in.extend_from_slice(b".txt\n");
+    }
+    let tree = fixture.git_with_stdin(&["mktree"], &tree_in);
+    fixture.git(&["read-tree", &tree]);
+
+    let router = router();
+    let repo_id = open(&router, &fixture);
+    grant(&router, &repo_id);
+    let snapshot = router.snapshot(&repo_id).expect("graceful snapshot");
+    let mut lossy: Vec<String> = snapshot
+        .changes
+        .iter()
+        .map(|change| change.path.as_str().to_string())
+        .filter(|path| path.contains('\u{FFFD}'))
+        .collect();
+    lossy.sort();
+    lossy.dedup();
+    assert_eq!(
+        lossy,
+        [
+            "\u{FFFD}\u{FFFD}.txt",
+            "\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}.txt"
+        ]
+        .map(String::from)
+        .to_vec(),
+        "both legacy rows must appear under distinct lossy names, got {lossy:?}"
+    );
+    // The follow-up read-only calls must answer without taking the process down:
+    // a full refresh re-runs the same status pass, and the two diff reads take a
+    // path string the UI just got from the snapshot.
+    router.refresh(&repo_id).expect("refresh answers");
+    for row in &lossy {
+        let _ = router.diff(&repo_id, row, &DiffBaselineDto::Head, None, None);
+        let _ = router.staged_diff(&repo_id, row, None, None);
+    }
+    let after = fixture.git_raw(&["ls-files", "-z"]);
+    for name in [&[0xD6u8, 0xD0][..], &[0xD6, 0xD0, 0xCE, 0xC4][..]] {
+        let mut needle = name.to_vec();
+        needle.extend_from_slice(b".txt");
+        assert!(
+            contains_sub(&after, &needle),
+            "read-only calls must not rewrite index path bytes, got {after:02x?}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1031,8 +1095,9 @@ fn nul_in_the_worktree_side_refuses_the_revert_as_binary() {
 ///   irreversible file at stage time, so `blocks_commit` must be true or the dialog
 ///   offers a button whose commit will fail with git's raw fatal sentence (the
 ///   `blocks_commit` field's own doc). That arm lives in its own test,
-///   `a_safecrlf_true_repository_opens_and_the_gate_names_the_block`, because the engine currently cannot
-///   open such a repository at all (engine defect, measured there).
+///   `a_safecrlf_true_repository_opens_and_the_gate_names_the_block`: the
+///   repository opens (the read-only status lane does not enforce safecrlf)
+///   while the gate still reports git's stage-time refusal.
 /// - **suppresses**: guard `Some(false)` answers `Suppressed` even on the repo ②
 ///   just flagged — the settings switch means no config read and no content read at
 ///   all (app/eol.rs `resolve_policy` returns `Suppressed` before touching config),
@@ -1164,8 +1229,8 @@ fn the_crlf_gate_fires_exactly_where_git_would_actually_rewrite_bytes() {
 /// stage-time `fatal: LF would be replaced by CRLF in …` would kill the commit
 /// (domain::eol's `EolBatchVerdict::blocks_commit` doc).
 ///
-/// IGNORED — engine defect, measured 2026-12-13, NOT fixed here. The repository
-/// cannot even be opened: `router.open` fails `E_IO / error.io / Some("status: IO
+/// Previously (measured 2026-12-13) the repository could not even be opened:
+/// `router.open` failed `E_IO / error.io / Some("status: IO
 /// error while writing blob or reading file metadata or changing filetype")` —
 /// verbatim tag-panic line in `.tmp/encoding-int.log` (the tagged `open [arm3
 /// safecrlf=true]` run). Deterministic across repeated runs and across arm order.
@@ -1183,12 +1248,12 @@ fn the_crlf_gate_fires_exactly_where_git_would_actually_rewrite_bytes() {
 /// User-visible consequence: a user who deliberately set `core.safecrlf=true` —
 /// precisely the population the 2.10.4 「CRLF 提交前警告」 dialog exists for —
 /// cannot open the repository in the app at all: the tab dies with an
-/// IO-error toast instead of showing the guarded commit dialog. Un-ignore this
-/// test when the open path survives the config; it should then go green as-is.
+/// IO-error toast instead of showing the guarded commit dialog. Fixed
+/// 2026-12-23: the read-only gix status pass overrides `core.safecrlf` to a
+/// non-fatal value in its thread-local in-memory config snapshot only (never
+/// written to disk); the gate's own config read still sees the real value, so
+/// `assess_eol` keeps naming the block.
 #[test]
-#[ignore = "engine defect, measured 2026-12-13 in .tmp/encoding-int.log: opening a \
-            core.safecrlf=true repo fails E_IO in the status pass while system git's \
-            status exits 0 (see doc comment)"]
 fn a_safecrlf_true_repository_opens_and_the_gate_names_the_block() {
     let blocked = Fixture::new();
     blocked.seed_file("g.txt", b"g1\n");

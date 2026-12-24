@@ -181,6 +181,23 @@ const EXECUTABLE_SECTION_SUFFIXES: &[(&str, &str)] = &[
 /// `pager.<cmd>` (a non-boolean value is a pager program).
 const EXECUTABLE_PREFIX_KEYS: &[&str] = &["filter.", "diff.", "merge.", "pager."];
 
+/// `include.path` and `includeIf.<condition>.path` are how a repository makes git
+/// read another config file, whose contents can name any executable key in this
+/// list (`core.fsmonitor`, `core.sshCommand`, `filter.*`...). The target is chosen
+/// by the value and may be absent at audit time, so the key is flagged on its own
+/// whatever the target holds: a missing file is accepted by git, and an include
+/// through `~` or `%(prefix)` can point outside the repository. The report carries
+/// the key only, never the path value (4.10). The condition of an `includeIf` key
+/// is free-form (`gitdir:`, `onbranch:`, `hasconfig:...`), so match the shape
+/// rather than a list of conditions; keeping an empty condition flagged is the
+/// fail-closed direction for a spelling git accepts.
+fn is_include_directive_key(key: &str) -> bool {
+    key == "include.path"
+        || key
+            .strip_prefix("includeif.")
+            .is_some_and(|rest| rest.ends_with(".path"))
+}
+
 fn is_executable_key(key: &str) -> bool {
     EXECUTABLE_EXACT_KEYS.contains(&key)
         || EXECUTABLE_PREFIX_KEYS
@@ -190,6 +207,7 @@ fn is_executable_key(key: &str) -> bool {
             .iter()
             .any(|(prefix, suffix)| is_scoped_key(key, prefix, suffix))
         || is_option_shaped_remote(key)
+        || is_include_directive_key(key)
 }
 
 /// True for any `remote.<name>.*` key whose `<name>` starts with `-`.
@@ -552,5 +570,57 @@ mod tests {
         assert!(report
             .executable_keys
             .contains(&"filter.lfs.process".to_string()));
+    }
+
+    #[test]
+    fn include_directives_are_flagged_whatever_their_target() {
+        // include.path and includeIf.*.path make git read another config file whose
+        // contents can name any executable key. The key is reported even when the
+        // target is missing: git treats a missing include as valid, and the audit
+        // must not depend on what the file happens to contain at this moment.
+        let report = audit(
+            &[
+                entry("include.path", "missing.conf"),
+                entry("includeIf.gitdir:C:/repo/.path", "x.conf"),
+                entry("includeIf.onbranch:main.path", "y.conf"),
+                entry(
+                    "includeIf.hasconfig:remote.*.url:https://example.invalid/.path",
+                    "z.conf",
+                ),
+            ],
+            false,
+            false,
+        );
+        assert_eq!(
+            report.executable_keys,
+            vec![
+                "include.path",
+                "includeif.gitdir:c:/repo/.path",
+                "includeif.hasconfig:remote.*.url:https://example.invalid/.path",
+                "includeif.onbranch:main.path",
+            ]
+        );
+        assert!(report.is_restricted());
+    }
+
+    #[test]
+    fn include_lookalike_keys_are_not_flagged() {
+        let report = audit(
+            &[
+                entry("user.name", "Example"),
+                entry("include.path.extra", "x"),
+                entry("includeif.gitdir:C:/repo/.path.extra", "x"),
+                entry("includeifx.path", "x"),
+                entry("core.includeif", "x"),
+            ],
+            false,
+            false,
+        );
+        assert!(
+            report.executable_keys.is_empty(),
+            "{:?}",
+            report.executable_keys
+        );
+        assert!(!report.is_restricted());
     }
 }

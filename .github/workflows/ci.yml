@@ -21,13 +21,13 @@ jobs:
         os: [windows-latest, ubuntu-22.04, macos-14]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: Linux prerequisites
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -36,7 +36,7 @@ jobs:
         run: |
           npm ci --prefix ui
           npm run build --prefix ui
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       - name: Install toolchain
         run: rustup show
       - name: Format
@@ -53,8 +53,8 @@ jobs:
       run:
         working-directory: ui
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -120,8 +120,8 @@ jobs:
     name: 'perf gates: 6/13 DESIGN.md 3 rows on shared ubuntu-22.04 (2 direct, 4 labelled proxies)'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       - name: Build bench
         run: cargo build --release -p ai-git-bench
       - name: 'Status (100k files, hot): < 2s — DESIGN.md 3 row measured directly'
@@ -174,8 +174,8 @@ jobs:
     name: 'memory gates: 2/13 DESIGN.md 3 rows on ubuntu-22.04, measured directly'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       - name: Build bench
         run: cargo build --release -p ai-git-bench
       # "空闲内存 RSS | 打开仓库、无操作 | < 150MB": spawns a child that opens one
@@ -203,18 +203,18 @@ jobs:
         os: [windows-latest, ubuntu-22.04, macos-14]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: Linux prerequisites
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: ui/package-lock.json
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: src-tauri
       - name: UI dependencies
@@ -247,7 +247,7 @@ jobs:
     name: 'fixture gate: EOL matrix + error corpora well-formed (ubuntu-22.04, LF canonical)'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: Check fixtures and corpora
         run: python3 scripts/ci/check-fixtures.py .
 
@@ -264,8 +264,8 @@ jobs:
     name: 'citation gate: DESIGN.md section/D-id anchors resolve, quotes verbatim'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with:
           node-version: 24
       # Same doctrine as check-bindings/check-styles: a guard that cannot fail is not
@@ -288,8 +288,8 @@ jobs:
     name: 'coordinate gate: DESIGN.md implementation pointers still point at their symbol'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with:
           node-version: 24
       - name: Self-test (real files, deliberately wrong coordinates must fire)
@@ -308,8 +308,8 @@ jobs:
     name: 'count gate: DESIGN.md numeric evidence (lines / unit tests / variants) matches disk'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with:
           node-version: 24
       - name: Self-test (derived fixtures must stay silent, perturbed twins must fire)
@@ -333,8 +333,8 @@ jobs:
     name: 'table gate: every DESIGN.md pipe table parses as its declared column count'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with:
           node-version: 24
       - name: Self-test (escaped and raw pipe twins must stay silent / fire)
@@ -368,12 +368,123 @@ jobs:
     name: 'license gate: ui/src/data/third-party-*.json match the lockfiles byte for byte'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with:
           node-version: 24
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       - name: Fetch locked dependencies (fills the registry the licence data is read from)
         run: cargo fetch --locked
       - name: Regenerate in memory and byte-compare the committed inventories
         run: node scripts/licenses.mjs --check
+
+  # Supply-chain gate (P1-2). Three checks, all node builtins only so the job needs no
+  # Python or Rust toolchain except cargo-audit itself:
+  # - check-lock-sources.mjs: every ui/package-lock.json resolved URL must stay on
+  #   https://registry.npmjs.org (the 235 npmmirror URLs were rewritten in P1-2), both
+  #   .npmrc files must pin the official registry, and Cargo.lock may only reference
+  #   crates.io sources with a checksum. No network.
+  # - audit.mjs: runs cargo audit and npm audit, then requires every reported advisory
+  #   to be listed in scripts/supply-chain/audit-baseline.json with an owner, a reason
+  #   and an expiry date. Unregistered or expired advisories turn the job red; the
+  #   current seven entries expire 2027-03-31 so they cannot be parked forever.
+  # - sbom.mjs: emits a CycloneDX 1.5 SBOM from Cargo.lock + ui/package-lock.json
+  #   (no timestamp, content-derived serialNumber -> byte-identical on re-run) and the
+  #   artifact is uploaded, not committed.
+  supply-chain:
+    name: 'supply chain gate: lock sources pinned, advisories baselined, SBOM reproducible'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      - name: Self-test the three supply-chain scripts
+        run: |
+          node scripts/supply-chain/check-lock-sources.mjs --self-test
+          node scripts/supply-chain/audit.mjs --self-test
+          node scripts/supply-chain/sbom.mjs --self-test
+      - name: Lockfile sources must be the official registries
+        run: node scripts/supply-chain/check-lock-sources.mjs
+      - name: Cargo audit CLI (0.23.0, the version the baseline was measured with)
+        run: cargo install cargo-audit --version 0.23.0 --locked
+      - name: Advisory gate (cargo audit + npm audit vs the dated baseline)
+        run: node scripts/supply-chain/audit.mjs
+      - name: Generate CycloneDX SBOM
+        run: node scripts/supply-chain/sbom.mjs --out target/supply-chain/sbom.cdx.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: sbom-cyclonedx
+          path: target/supply-chain/sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # Content-Security-Policy gate (D7): the strict app.security.csp in
+  # src-tauri/tauri.conf.json must stay in place, with no <meta> CSP duplicate in
+  # ui/index.html and Tauri style-src injection disabled. Node-only, seconds long,
+  # no toolchain needed (same shape as fixture-gate below).
+  csp-gate:
+    name: 'csp gate: strict app CSP, no meta CSP, no Tauri style-src mutation'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: 24
+      - name: Self-test the CSP gate
+        run: node scripts/check-csp.mjs --self-test
+      - name: Check the CSP policy
+        run: node scripts/check-csp.mjs
+
+  # Platform build smoke (P1-2). rust and tauri cover windows-latest, ubuntu-22.04
+  # and macos-14 -- all x86_64 (the macOS runner builds arm64 only), so Windows
+  # ARM64 and a universal macOS binary are never compiled by CI today. This job
+  # only proves the tree builds for those targets: no bundle, no signing, no
+  # release artifacts. Shipping builds stay in release-updater's release.yml.
+  # - windows-11-arm is the GitHub-hosted Arm64 Windows runner; its native target
+  #   is aarch64-pc-windows-msvc (the rustup default there, so no target add).
+  # - macos-14 is arm64; universal-apple-darwin needs both arch stdlibs added.
+  # --config clears beforeBuildCommand because the UI is built in the step above
+  # (same trick as the tauri job; avoids a second npm build inside the bundler).
+  platform-smoke:
+    name: platform smoke (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+          - runner: macos-14
+            target: universal-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.target }}
+      - name: Add both macOS architectures for a universal build
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: UI dependencies
+        run: npm ci --prefix ui
+      - name: Build UI
+        run: npm run build --prefix ui
+      - name: Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Build (no bundle)
+        run: cargo tauri build --no-bundle --target ${{ matrix.target }} --config '{"build":{"beforeBuildCommand":""}}'

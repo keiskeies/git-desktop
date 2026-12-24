@@ -289,7 +289,12 @@ export function CommitPanel() {
    * including which button the user originally pressed, so 「提交并推送」 cannot quietly
    * become a plain commit after a fix.
    */
-  const [eolGuard, setEolGuard] = useState<{ assessment: EolAssessmentDto; paths: string[]; push: boolean } | null>(null);
+  const [eolGuard, setEolGuard] = useState<{
+    assessment: EolAssessmentDto;
+    paths: string[];
+    push: boolean;
+    stagedOnly: string[];
+  } | null>(null);
   /**
    * The pending 「磁盘空间预检」 (DESIGN.md 2.7, D119). Held as data exactly like
    * `eolGuard` above: the interrupted commit — including which button was originally
@@ -297,7 +302,12 @@ export function CommitPanel() {
    * warning — must survive the dialog, and the figures must describe the exact path
    * scope the commit will carry, not whatever is checked when the user answers.
    */
-  const [spaceGuard, setSpaceGuard] = useState<{ advice: SpaceAdviceDto; paths: string[]; push: boolean } | null>(null);
+  const [spaceGuard, setSpaceGuard] = useState<{
+    advice: SpaceAdviceDto;
+    paths: string[];
+    push: boolean;
+    stagedOnly: string[];
+  } | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   /**
@@ -404,6 +414,19 @@ export function CommitPanel() {
 
   const selectedChanges = useMemo(() => changes.filter((change) => selected.has(changeKey(change))), [changes, selected]);
   const selectedPaths = useMemo(() => uniquePaths([...selected], changes), [selected, changes]);
+  // D1: paths whose ticked row is the STAGED row and whose unstaged sibling is NOT
+  // ticked. Those paths must be committed from the index as-is and never re-staged
+  // from the working tree, or an `MM a.txt` commit would fold the unstaged half in
+  // (and erase it from status). Any path with its unstaged row ticked keeps the
+  // legacy "stage then commit" behaviour.
+  const stagedOnlyPaths = useMemo(() => {
+    const unstaged = new Set(
+      selectedChanges.filter((change) => change.stage === 'unstaged').map((change) => change.path),
+    );
+    return selectedChanges
+      .filter((change) => change.stage === 'staged' && !unstaged.has(change.path))
+      .map((change) => change.path);
+  }, [selectedChanges]);
   const hasSelection = selectedChanges.length > 0;
   const selectedConflict = selectedChanges.some((change) => change.kind === 'conflict');
   const messageEmpty = draft.message.trim().length === 0;
@@ -1393,14 +1416,18 @@ export function CommitPanel() {
    *   `identity.missing` carries no engine recovery, so the honest answer is the
    *   diagnosis in place.
    */
-  const commitWithoutSigning = async (push: boolean, paths: string[]): Promise<RecoveryResult> => {
+  const commitWithoutSigning = async (
+    push: boolean,
+    paths: string[],
+    stagedOnly: string[] = [],
+  ): Promise<RecoveryResult> => {
     if (!repoId) return { kind: 'done' };
     setCommitting(true);
     try {
       const options: CommitOptionsDto = { ...commitOptions(), sign: false };
       // Undo-offer anchor: must precede the engine call in `issueCommit` below.
       const startedAtMs = Date.now();
-      const dispatch = await issueCommit(push, paths, options);
+      const dispatch = await issueCommit(push, paths, options, stagedOnly);
       const { pushFailure } = announceCommit(dispatch);
       await finalizeCommit(draft.amend, startedAtMs);
       if (pushFailure) {
@@ -1470,10 +1497,14 @@ export function CommitPanel() {
     push: boolean,
     paths: string[],
     options: CommitOptionsDto,
+    stagedOnly: string[] = [],
   ): Promise<CommitDispatch> => {
     // A detached HEAD has no push to retry — the engine answers those with
     // push.detached — so the branch is read from the snapshot rather than assumed.
     const branch = snapshot?.headBranch ?? null;
+    // D1: only present when the caller ticked a staged row whose unstaged sibling
+    // is not ticked; the engine then takes the index entry as-is for these paths.
+    const wireOptions: CommitOptionsDto = stagedOnly.length > 0 ? { ...options, stagedOnly } : options;
     if (push) {
       const result = await api.repoCommitAndPush({
         repoId,
@@ -1481,7 +1512,7 @@ export function CommitPanel() {
         paths,
         amend: draft.amend,
         amendOptions: draft.amendOptions,
-        options,
+        options: wireOptions,
         channel: shellEvents.currentChannel(),
       });
       const hash = result.commit.id;
@@ -1496,7 +1527,7 @@ export function CommitPanel() {
       paths,
       amend: draft.amend,
       amendOptions: draft.amendOptions,
-      options,
+      options: wireOptions,
       channel: shellEvents.currentChannel(),
     });
     return { kind: 'committed', hash: result.id };
@@ -1583,6 +1614,9 @@ export function CommitPanel() {
     if (!repoId || !canCommit) return;
     setCommitting(true);
     const paths = selectedPaths;
+    // D1: captured alongside the paths, exactly like them — the guard dialogs may
+    // outlive the selection and the replay must commit the same staged-only scope.
+    const stagedOnly = stagedOnlyPaths;
     // Pre-flight 「CRLF 警告」 (DESIGN.md 2.10.4). Asked of the engine rather than
     // computed here, because the answer depends on `core.autocrlf`, `.gitattributes`
     // precedence and `core.safecrlf` — all of which git resolves and all of which a
@@ -1600,17 +1634,17 @@ export function CommitPanel() {
       // too, which then reports itself with git's own sentence.
       const apiError = toApiError(error);
       message.warning(t('commit.eolCheckFailed') + ': ' + t(apiError.messageKey, { defaultValue: apiError.messageKey }));
-      await guardSpaceThenCommit(push, paths);
+      await guardSpaceThenCommit(push, paths, stagedOnly);
       return;
     }
     if (!shouldShowEolDialog(assessment)) {
-      await guardSpaceThenCommit(push, paths);
+      await guardSpaceThenCommit(push, paths, stagedOnly);
       return;
     }
     // Released before the dialog opens: the button's loading state means "a commit is
     // in flight", and while the user is deciding there is no commit in flight.
     setCommitting(false);
-    setEolGuard({ assessment, paths, push });
+    setEolGuard({ assessment, paths, push, stagedOnly });
   };
 
   /**
@@ -1623,7 +1657,7 @@ export function CommitPanel() {
    * `paths` array is the exact one the commit receives, so the figures describe the
    * scope being written, never a later checkbox state.
    */
-  const guardSpaceThenCommit = async (push: boolean, paths: string[]) => {
+  const guardSpaceThenCommit = async (push: boolean, paths: string[], stagedOnly: string[] = []) => {
     if (!repoId) return;
     let advice: SpaceAdviceDto;
     try {
@@ -1636,17 +1670,17 @@ export function CommitPanel() {
       // per-object allocation for many-small-file commits), so announcing the
       // check's failure would train the user past the warnings that matter. If the
       // disk really is full, git's own commit error reports it, with real numbers.
-      await executeCommit(push, paths);
+      await executeCommit(push, paths, stagedOnly);
       return;
     }
     if (!shouldShowSpaceDialog(advice)) {
-      await executeCommit(push, paths);
+      await executeCommit(push, paths, stagedOnly);
       return;
     }
     // Same committing-release rule as the EOL guard: no commit is in flight while
     // the user reads the warning.
     setCommitting(false);
-    setSpaceGuard({ advice, paths, push });
+    setSpaceGuard({ advice, paths, push, stagedOnly });
   };
 
   /**
@@ -1655,13 +1689,13 @@ export function CommitPanel() {
    * that silently follows a changed checkbox is the worst possible surprise at this
    * moment.
    */
-  const executeCommit = async (push: boolean, paths: string[]) => {
+  const executeCommit = async (push: boolean, paths: string[], stagedOnly: string[] = []) => {
     if (!repoId) return;
     setCommitting(true);
     try {
       // Undo-offer anchor: must precede the engine call in `issueCommit` below.
       const startedAtMs = Date.now();
-      const dispatch = await issueCommit(push, paths, commitOptions());
+      const dispatch = await issueCommit(push, paths, commitOptions(), stagedOnly);
       const { pushFailure } = announceCommit(dispatch);
       await finalizeCommit(draft.amend, startedAtMs);
       // Offered after the finalization above: the commit landed, so the draft clear
@@ -1675,12 +1709,12 @@ export function CommitPanel() {
         // Replays the commit, not the entry point: the CRLF pre-flight already ran
         // for this scope, and asking again after a dialog the user just answered
         // would show the same warning twice for one click.
-        openDialog({ kind: 'identity', retry: () => void executeCommit(push, paths) });
+        openDialog({ kind: 'identity', retry: () => void executeCommit(push, paths, stagedOnly) });
         return;
       }
       // A throw means the commit itself never landed, so replaying it is safe here —
       // unlike the push-phase value path above.
-      if (offerCredentialLogin(error, () => void executeCommit(push, paths))) return;
+      if (offerCredentialLogin(error, () => void executeCommit(push, paths, stagedOnly))) return;
       // The commit is the one chrome surface that gets the dialog *without* a
       // retry. `executeCommit` reports its own outcome on every path — success
       // sentence, identity dialog, login dialog, error line — and returns normally
@@ -1701,7 +1735,7 @@ export function CommitPanel() {
         offerRecovery(error, {
           repoId,
           operation: push ? 'failure.op.commitAndPush' : 'failure.op.commit',
-          replayWithoutSigning: () => commitWithoutSigning(push, paths),
+          replayWithoutSigning: () => commitWithoutSigning(push, paths, stagedOnly),
         })
       ) {
         return;
@@ -2085,7 +2119,7 @@ export function CommitPanel() {
             setEolGuard(null);
             // Through the space gate, not around it: the CRLF pre-flight has run,
             // the disk pre-flight has not yet seen this click.
-            void guardSpaceThenCommit(pending.push, pending.paths);
+            void guardSpaceThenCommit(pending.push, pending.paths, pending.stagedOnly);
           }}
           onFixed={() => {
             // The fix staged the files it rewrote, so the same commit replays with
@@ -2093,7 +2127,7 @@ export function CommitPanel() {
             // the engine just brought into line.
             const pending = eolGuard;
             setEolGuard(null);
-            void guardSpaceThenCommit(pending.push, pending.paths);
+            void guardSpaceThenCommit(pending.push, pending.paths, pending.stagedOnly);
           }}
           onClose={() => setEolGuard(null)}
         />
@@ -2108,7 +2142,7 @@ export function CommitPanel() {
             setSpaceGuard(null);
             // Straight to the commit: the guard already answered for this scope,
             // and 「仍然提交」 that re-asked it could never end.
-            void executeCommit(pending.push, pending.paths);
+            void executeCommit(pending.push, pending.paths, pending.stagedOnly);
           }}
           onClose={() => setSpaceGuard(null)}
         />

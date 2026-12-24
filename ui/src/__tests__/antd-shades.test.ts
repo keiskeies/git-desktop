@@ -304,6 +304,9 @@ test('radius and checkbox size follow their seeds instead of being pinned', () =
   assert.equal(token.borderRadiusLG, 10);
   assert.equal(token.borderRadiusSM, 6);
   assert.equal(token.controlInteractiveSize, BASE_HEIGHT / 2);
+  /* Q1: 菜单面板圆角固定 8 (5.2), 只有 Menu 的 LG 覆盖, Modal 等仍走派生 10. */
+  const components = buildAntdTheme(true, 'compact', BASE_FONT, false).components ?? {};
+  assert.equal(components.Menu?.borderRadiusLG, 8);
 });
 
 /**
@@ -347,7 +350,7 @@ test('the JS seeds that claim to equal a CSS token still equal it', () => {
     ['borderRadius seed', () => resolve(false, 'comfortable', BASE_FONT, false).borderRadius, 'ag-radius'],
     ['Menu row height', () => components.Menu?.itemHeight, 'ag-menu-row-h'],
     ['Menu row radius', () => components.Menu?.itemBorderRadius, 'ag-radius-sm'],
-    ['Tabs gutter', () => components.Tabs?.horizontalItemGutter, 'ag-space-3'],
+    ['Menu panel radius', () => components.Menu?.borderRadiusLG, 'ag-menu-radius'],
     ['Splitter bar', () => components.Splitter?.splitBarSize, 'ag-splitter-size'],
   ] as const;
   for (const [what, read, tokenName] of pairs) {

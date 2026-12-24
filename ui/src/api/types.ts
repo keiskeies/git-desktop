@@ -769,6 +769,13 @@ export interface CommitOptionsDto {
    * commit and must not rewrite that default.
    */
   sign?: boolean | null;
+  /**
+   * D1: paths the user ticked through their STAGED row only. The engine takes the
+   * index entry as-is for these paths and never re-stages the working tree, so an
+   * `MM a.txt` commit carries only the staged half and the unstaged change survives.
+   * Absent = the legacy "stage every selected path first" semantics.
+   */
+  stagedOnly?: string[] | null;
 }
 
 export interface CommitResultDto {
@@ -4723,7 +4730,11 @@ export function defaultSettings(): Settings {
       showWhitespaces: false,
       showLineNumbers: true,
       showIndentGuides: false,
-      softWrap: false,
+      // Q4: soft wrap ships on, mirroring `DiffSettings::default` in
+      // core/src/settings.rs. A stored `false` from an earlier build or a
+      // repository override stays explicit: `effectiveDiff` only overlays keys
+      // that are present in `repositories[...].diff`.
+      softWrap: true,
       alignChanges: true,
       showBreadcrumbs: true,
       // `DiffSettings::default` ships gap collapsing on (D220): the placeholder

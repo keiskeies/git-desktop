@@ -73,7 +73,10 @@ const EXPECTED_TAIL = {
   amendOptions: { keepMessage: true, keepAuthor: true, keepCommitter: false },
   // commitOptions() tri-state passthrough (CommitPanel.tsx:1271): null means
   // "ask the engine/settings default", deliberately NOT false.
-  options: { signOff: false, author: null, runHooks: null, sign: null },
+  // D1: the only ticked row is the STAGED a.txt (unstaged b.txt is unticked), so
+  // the request carries `stagedOnly: ['a.txt']`: the engine must take the index
+  // entry as-is and never re-stage the work tree for that path.
+  options: { signOff: false, author: null, runHooks: null, sign: null, stagedOnly: ['a.txt'] },
 };
 
 interface Harness {
@@ -88,8 +91,11 @@ interface Harness {
   tickStagedRow(): Promise<void>;
 }
 
-async function mountCommitPanel(): Promise<Harness> {
-  await fx.seedState({ changes: CHANGES });
+async function mountCommitPanel(options?: {
+  changes?: Array<Record<string, unknown>>;
+  selection?: string[];
+}): Promise<Harness> {
+  await fx.seedState({ changes: options?.changes ?? CHANGES, selection: options?.selection });
   fx.resetInvocations();
   const a = await fx.app();
   // The stores are module singletons: scrub whatever sibling lanes recorded.
@@ -279,6 +285,44 @@ test('an engine identity refusal opens the identity dialog without replaying or 
     const state = h.a.appStore.useAppStore.getState();
     assert.equal(state.drafts[fx.TEST_REPO_ID]?.message, MSG);
     assert.deepEqual(state.selection[fx.TEST_REPO_ID], ['staged:a.txt']);
+  } finally {
+    h.mounted.unmount();
+  }
+});
+
+test('a path with a staged and an unstaged row sends stagedOnly for the staged tick only (D1)', async () => {
+  const MM_CHANGES = [
+    { path: 'a.txt', kind: 'modified', stage: 'staged', additions: 1, deletions: 0, removalAllowed: false },
+    { path: 'a.txt', kind: 'modified', stage: 'unstaged', additions: 1, deletions: 0, removalAllowed: false },
+  ];
+  const h = await mountCommitPanel({ changes: MM_CHANGES, selection: ['staged:a.txt'] });
+  try {
+    await h.typeMessage();
+    await fx.click(h.commitBtn);
+    const commits = fx.invocationsFor('repo_commit');
+    assert.equal(commits.length, 1);
+    const args = commits[0].args as { paths: string[]; options: Record<string, unknown> };
+    assert.deepEqual(args.paths, ['a.txt']);
+    assert.deepEqual(args.options.stagedOnly, ['a.txt'], 'the staged-only marker must reach the engine');
+  } finally {
+    h.mounted.unmount();
+  }
+});
+
+test('ticking the unstaged sibling row as well sends no stagedOnly (legacy stage-then-commit)', async () => {
+  const MM_CHANGES = [
+    { path: 'a.txt', kind: 'modified', stage: 'staged', additions: 1, deletions: 0, removalAllowed: false },
+    { path: 'a.txt', kind: 'modified', stage: 'unstaged', additions: 1, deletions: 0, removalAllowed: false },
+  ];
+  const h = await mountCommitPanel({ changes: MM_CHANGES, selection: ['staged:a.txt', 'unstaged:a.txt'] });
+  try {
+    await h.typeMessage();
+    await fx.click(h.commitBtn);
+    const commits = fx.invocationsFor('repo_commit');
+    assert.equal(commits.length, 1);
+    const args = commits[0].args as { paths: string[]; options: Record<string, unknown> };
+    assert.deepEqual(args.paths, ['a.txt']);
+    assert.equal(args.options.stagedOnly, undefined, 'both rows ticked means the work tree is staged as before');
   } finally {
     h.mounted.unmount();
   }

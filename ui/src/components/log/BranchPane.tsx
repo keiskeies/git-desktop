@@ -26,6 +26,7 @@ import { copyTextSafe, formatDivergenceCount, ROW_HINT_SEPARATOR } from '../../l
 import { checkoutToastKey, runSmartCheckout } from '../../lib/checkoutOps';
 import { deleteLocalBranch, forcePushWithLease } from '../../lib/branchOps';
 import { protectedPatternFor } from '../../lib/protectedBranches';
+import { branchDeleteGate } from '../../lib/branchDelete';
 import { localRefKey, remoteRefKey, tagRefKey } from '../../lib/logRefSelect';
 import { foldBranches, type BranchLeaf, type BranchTreeNode } from '../../lib/branchFolders';
 // The drag type is one shared constant, not a literal per end: the drop target in
@@ -568,6 +569,7 @@ export function BranchPane() {
     // Engine delete_branch guards by ref name (router.rs), so the protection
     // list blocks this row even when another branch is checked out.
     const deleteProtected = Boolean(protectedFor(branch.name));
+    const deleteGate = branchDeleteGate({ isHead: branch.isHead, protected: deleteProtected });
     const entries: MenuEntry[] = [
       item({
         id: 'checkout',
@@ -602,10 +604,10 @@ export function BranchPane() {
         id: 'delete',
         label: t('branch.deleteMenu'),
         danger: true,
-        // Hint precedence: HEAD is the smaller, always-true reason; protection is
-        // the repo-policy one. ContextMenu renders at most one hint per row.
-        disabled: branch.isHead || deleteProtected,
-        hint: branch.isHead ? t('branch.deleteCurrentDisabled') : deleteProtected ? t('log.protectedBranchHint') : undefined,
+        // Hint precedence (HEAD before protection) lives in lib/branchDelete,
+        // the same helper TitleBar uses; ContextMenu shows one hint per row.
+        disabled: deleteGate.disabled,
+        hint: deleteGate.hintKey ? t(deleteGate.hintKey) : undefined,
         onSelect: () => deleteBranch(branch),
       }),
       item({

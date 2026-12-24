@@ -27,6 +27,7 @@ import hooks from 'node:module';
 
 import { stageScope } from '../lib/stageScope';
 import type { DiffSettings } from '../api/types';
+import { defaultSettings } from '../api/types';
 import type { MenuEntry, MenuItemEntry } from '../components/common/ContextMenu';
 
 // diffMenus imports ContextMenu.tsx (values `item`/`separator`), and
@@ -80,7 +81,7 @@ const fullSettings: DiffSettings = {
   showWhitespaces: false,
   showLineNumbers: true,
   showIndentGuides: true,
-  softWrap: false,
+  softWrap: true,
   alignChanges: true,
   showBreadcrumbs: true,
   collapseUnchanged: false,
@@ -94,6 +95,22 @@ const byId = (entries: MenuEntry[], id: string): MenuItemEntry => {
   assert.ok(found, `menu has no item '${id}'`);
   return found;
 };
+
+test('soft wrap ships on in the fresh settings document (Q4)', () => {
+  // defaultSettings() is what a fresh UI document carries before the engine
+  // answers; it must agree with `DiffSettings::default` (settings.rs), which
+  // also ships softWrap on. The menu still toggles it either way: the checked
+  // state comes from live settings (see the blank-area test below), so an
+  // explicit stored false is shown unchecked and flips back to true.
+  const defaults = defaultSettings();
+  assert.equal(defaults.diff.softWrap, true);
+  const patches: Partial<DiffSettings>[] = [];
+  const entries = blankAreaMenu({ translate: t, settings: defaults.diff, patch: (patch) => patches.push(patch) });
+  const row = byId(entries, 'soft-wrap');
+  assert.equal(row.checked, true);
+  row.onSelect?.();
+  assert.deepEqual(patches.at(-1), { softWrap: false });
+});
 
 test('blank-area menu carries the 2.12.5 空白区 rows and writes through the patch lane', () => {
   const patches: Partial<DiffSettings>[] = [];
@@ -115,7 +132,7 @@ test('blank-area menu carries the 2.12.5 空白区 rows and writes through the p
   assert.deepEqual(patches.at(-1), { highlight: 'lines' });
   // Toggles flip their own flag through the SAME lane the settings dialog uses.
   byId(entries, 'soft-wrap').onSelect?.();
-  assert.deepEqual(patches.at(-1), { softWrap: true });
+  assert.deepEqual(patches.at(-1), { softWrap: false });
   // The detach row is supplied by the surface, not invented here (diffMenus.ts): a
   // caller that omits it renders NO row — and no dangling divider either — because the
   // availability answer lives in `lib/diffDetach`, which this module must not import.

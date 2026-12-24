@@ -228,9 +228,11 @@ button:disabled {
      chrome，缝露出后头部→缝→面板三层可读，不再贴成一片。 */
   background: var(--ag-seam-bg);
   background-clip: content-box;
-  /* 6px is off the spacing scale on purpose -- see the scale's note in
-     theme/tokens.css. `padding-top` is the one leg that was a real 2px gap, so
-     it takes the sub-step and tightens under compact density with the rest. */
+  /* 6px is now the compact scale's --ag-space-2 (Q3, 4/6/8/12), and 6 sits
+     between the standard steps 4 and 8; it stays a literal because this inset
+     is a shape (the seam width), not rhythm. `padding-top` is the one leg that
+     was a real 2px gap, so it takes the sub-step and tightens under compact
+     density with the rest. */
   padding: 6px;
   padding-top: var(--ag-space-1-2);
   /* Containing block for the snapshot veil (styles/suspend.css), which must
@@ -454,11 +456,15 @@ button:disabled {
   display: none;
 }
 
+/* 动作按钮密集档 (DESIGN.md 5.2 / 视觉优化 §3.2): 28 高 / 12 横向内边距 /
+   8 圆角 / 16 图标. 三处局部覆盖 (共享规则 24, .ag-sync-btn 28, 分支图标 15)
+   收回到这一条基线；常规档 32 由 --ag-action-btn-h 给 AntD large 按钮。
+   标题栏动作组 gap 单独读 --ag-titlebar-actions-gap, 保证 compact 仍 ≥8px. */
 .ag-titlebar-actions {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: var(--ag-space-2);
+  gap: var(--ag-titlebar-actions-gap);
   padding-right: var(--ag-space-1);
 }
 
@@ -468,8 +474,8 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   gap: var(--ag-space-1);
-  height: var(--ag-icon-btn-size);
-  padding: 0 var(--ag-space-2);
+  height: var(--ag-action-btn-h-dense);
+  padding: 0 var(--ag-space-3);
   border: 1px solid transparent;
   border-radius: var(--ag-radius);
   background: transparent;
@@ -495,7 +501,10 @@ button:disabled {
 }
 .ag-branch-button .anticon {
   color: var(--ag-chrome-text);
-  font-size: var(--ag-font-size-xl);
+  /* 5.2 动作按钮 图标 16; the old 15 (xl at seed 13) was a text-ramp value
+     doing a glyph's job. The glyph box is --ag-icon-size, independent of the
+     text setting. */
+  font-size: var(--ag-icon-size);
 }
 .ag-branch-button .ag-caret {
   /* That .anticon bump is for the branch glyph; the caret is a glyph-sized
@@ -536,8 +545,8 @@ button:disabled {
 }
 
 .ag-sync-btn {
-  height: 28px;
-  padding: 0 var(--ag-space-3);
+  /* 28 高 / 12 内边距 now come from the shared dense rule above; only the
+     titlebar's own color and label size are local. */
   color: var(--ag-chrome-text);
   font-size: var(--ag-font-size-sm);
 }
@@ -548,22 +557,6 @@ button:disabled {
 }
 .ag-sync-btn:disabled {
   opacity: 0.5;
-}
-.ag-sync-btn.is-primary {
-  background: color-mix(in srgb, var(--ag-accent) 20%, transparent);
-  border-color: color-mix(in srgb, var(--ag-accent) 55%, transparent);
-  color: var(--ag-chrome-text-strong);
-  font-weight: var(--ag-weight-strong);
-}
-.ag-sync-btn.is-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ag-accent) 32%, transparent);
-  /* Border role, text-family: a hairline around a translucent tint (not around a
-     solid fill), read as a drawn line, so it rides the text step. */
-  border-color: var(--ag-accent-text);
-  /* Ink rides the hover composite (32% seed over the dark-HC titlebar stop =
-     #615e6f), where white measures 6.29:1 -- the composite, not the raw fill,
-     carries the contrast; kept from the original design. */
-  color: #ffffff;
 }
 .ag-titlebar-actions .ag-icon-btn {
   color: var(--ag-chrome-text);
@@ -593,6 +586,13 @@ button:disabled {
 }
 .ag-statusbar .anticon {
   color: var(--ag-chrome-text);
+}
+/* The status strip is a 24px chrome row (--ag-statusbar-h), not a toolbar. Its
+   text buttons used to inherit 24 from the shared rule; that rule is now the
+   dense 28 action button, so the strip states its own fill-the-strip height.
+   This is the one deliberate exception to the 32/28 action-button pair. */
+.ag-statusbar .ag-toolbar-text-btn {
+  height: var(--ag-statusbar-h);
 }
 .ag-status-crumbs {
   display: flex;
@@ -698,6 +698,16 @@ button:disabled {
   cursor: pointer;
   flex: none;
   font-size: var(--ag-icon-size);
+}
+/* 5.2 B: 24px 视觉盒 + 28px 命中区, 用 padding/外扩补而不是放大字形或盒子.
+   The visual box stays 24 because 18 consumers lay out against it (statusbar is
+   24 high). The transparent pseudo-element extends the clickable area by 2px on
+   every side (28 = 24 + 2 x space-1-2); it takes no layout space and paints
+   nothing. */
+.ag-icon-btn::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--ag-icon-btn-size) - var(--ag-icon-hit-size)) / 2);
 }
 .ag-icon-btn:hover:not(:disabled) {
   background: var(--ag-hover-bg);
@@ -1026,10 +1036,6 @@ body.ag-resizing-row * {
   align-items: center;
   gap: var(--ag-space-1-2);
 }
-.ag-commit-toolbar .ag-toolbar-text-btn {
-  height: var(--ag-icon-btn-size);
-  padding: 0 var(--ag-space-1);
-}
 
 .ag-commit-tree-wrap {
   flex: 1;
@@ -1079,8 +1085,21 @@ body.ag-resizing-row * {
 .ag-change-row.is-active {
   box-shadow: inset 0 0 0 var(--ag-focus-width) var(--ag-focus-ring);
 }
+/* Selection shape (design doc §3.12 / §5.6 形状分工): selected = left accent bar
+   + tinted fill + checkbox state; keyboard focus = the 2px inset ring above.
+   The bar is a background-image and the focus marker stays a box-shadow, so the
+   two are independent channels: a row that is both keeps both marks and neither
+   overwrites the other. `background-color` plus `background-image` (not the
+   `background` shorthand) is deliberate: the shorthand would reset the bar,
+   and this rule must still paint it on a hovered selected row (the hover rule
+   above sets `background`). */
 .ag-change-row.is-selected {
-  background: var(--ag-selected-bg);
+  background-color: var(--ag-selected-bg);
+  background-image: linear-gradient(
+    to right,
+    var(--ag-accent-fill) 0 var(--ag-focus-width),
+    transparent var(--ag-focus-width)
+  );
   color: var(--ag-selected-text);
 }
 .ag-change-row.is-selected .ag-row-name {
@@ -1338,7 +1357,8 @@ body.ag-resizing-row * {
      antdTheme.ts pins AntD's controlHeightLG to 32 for the same clause -- the
      literal 34 here silently overrode both. --ag-action-btn-h declares 32. */
   height: var(--ag-action-btn-h);
-  border-radius: var(--ag-card-radius);
+  /* 5.2 动作按钮圆角 8 (--ag-radius), not the 10 card radius. */
+  border-radius: var(--ag-radius);
   border-color: var(--ag-border);
   background: transparent;
   color: var(--ag-text-primary);
@@ -1554,26 +1574,151 @@ body.ag-resizing-row * {
 .ag-diff-toolbar {
   display: flex;
   align-items: center;
-  gap: var(--ag-space-1-2);
+  /* 组内 gap ≥4px (5.4 验收 / 视觉优化 L143). --ag-space-1 is exactly 4 in
+     both densities; space-1-2 (2px) was the value that failed the compact
+     acceptance. p2-toolbar re-groups the children with dividers; the 4px stays. */
+  gap: var(--ag-space-1);
   height: var(--ag-diff-toolbar-h);
   padding: 0 var(--ag-space-2);
   border-bottom: 1px solid var(--ag-divider);
   flex: none;
   min-width: 0;
   white-space: nowrap;
-  overflow-x: auto;
-  overflow-y: hidden;
+  /* p2-toolbar: 不横向滚动。工具条自己是具名查询容器
+     （container-name: ag-diff-toolbar），下面的窄宽阶梯按容器宽收起次要控件；
+     计数与齿轮在 groups 之外，永远留在右侧。 */
+  overflow: visible;
+  container-type: inline-size;
+  container-name: ag-diff-toolbar;
 }
-.ag-diff-toolbar .ag-toolbar-text-btn {
-  height: var(--ag-icon-btn-size);
-  padding: 0 var(--ag-space-2);
-  color: var(--ag-text-primary);
-  border-color: transparent;
+.ag-diff-toolbar-groups {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.ag-diff-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  flex: none;
+}
+/* 5.4：按「导航 → 视图 → 批注与编辑 → 写入」四组排。视觉顺序 = DOM 顺序 =
+   Tab 顺序；组内 gap 用 --ag-space-1（标准与 compact 都是 4px，tokens.css
+   D59 的 compact 只动间距）。下面四个 modifier 是四组的稳定钩子，窄宽规则
+   只按钩子选择，不数 nth-child —— annotate 轨迹条件出现时兄弟序号会变。 */
+.ag-diff-toolbar-group-nav,
+.ag-diff-toolbar-group-view,
+.ag-diff-toolbar-group-annotate,
+.ag-diff-toolbar-group-write {
+  min-width: 0;
+}
+/* 折叠按钮在每个断点都留在视图组（gapExpandDom.test.tsx 钉着 aria-label）；
+   这里只钉住它的不收缩，不参与任何上面的 display:none 阶梯。 */
+.ag-diff-toolbar-collapse {
+  flex: none;
+}
+/* 三个视图下拉的文字按钮（视图模式 / 空白 / 高亮）共用这条弹性：窄宽不再改
+   其 width，只由上面的 6 档选择器决定显示哪几个。 */
+.ag-diff-toolbar-group-view > .ag-toolbar-view-option {
+  flex: 0 1 auto;
+}
+/* 5.4 写「写入组与视图组之间用更强的分隔」。四组顺序里 view 与 write 并不
+   相邻：按四组的语义，阅读侧（导航 / 视图 / 批注与编辑）与写入侧（暂存 hunk /
+   暂存选中行）之间才是那条边界，所以 .is-strong 留在 annotate 与 write 之间。
+   共享 .ag-toolbar-divider 是其余组间的软缝；这里换成 secondary 墨色 + 22px
+   高 + 两侧 space-2，让「读 → 写」这道边界第一眼可见。 */
+.ag-toolbar-divider.is-strong {
+  height: 22px;
+  background: var(--ag-text-secondary);
+  margin: 0 var(--ag-space-2);
+  opacity: 0.45;
+}
+/* 标注轨迹（blame 的前后步进）：只在有目标时渲染，标签是真实短 hash。
+   槽位固定宽 200px，步进不会把组外的计数 / 齿轮顶走。 */
+.ag-annotate-trail-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  flex: none;
+  width: 200px;
+  min-width: 0;
+  overflow: hidden;
+}
+.ag-annotate-trail-slot .ag-annotate-step {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ag-diff-counter {
   color: var(--ag-text-secondary);
   font-size: var(--ag-font-size-sm);
   flex: none;
+  margin-left: auto;
+}
+
+/* ---------- 5.4 窄宽阶梯（工具条容器的 7 个断点） ----------
+   数据：.tmp/tb-tier3.json / tb-tier-cases3.json（preview 实测，seed 13，9 个
+   locale，de-DE 最宽；每档记的是「刚好不溢出的最小容器宽」）。
+     T0 全量 1462      T1 去空白 1198   T2 再标高亮 1026   T3 再标清除 998
+     T4 再标视图模式 781   T5 再标轨迹槽 577   T6 再标批注与编辑组 521
+   阈值按「所有合法字号 11–20」的实测最坏值定，是固定 px：seed 20 的最大
+   不溢出容器宽（clientWidth）为 T0 1696 / T1 1432 / T2 1184 / T3 1156 /
+    T4 892 / T5 688 / T6 619 / T7 481，最宽语言均为 de-DE。阈值取上一档要求宽减 17：
+   标准密度左右 padding 16、compact 12，@container 量 content box，所以
+   w−16 ≤ T 时收起；取 T = req_std −17 保证标准密度恰在 req 处还显示上一档，
+   compact 也覆盖。写死 1679 / 1415 / 1167 / 1139 / 875 / 671 / 602。seed 13 时因此
+   比逐档实测值（1462…）更早收起几个控件——这是为覆盖合法的大字号与全语言
+   的最坏情形；更低字号不会溢出（扫描见 .tmp/tb-em-scan.json，11–20 × 标准
+   / compact × 9 locale × 300–1900px，最坏 de-DE 的最小无溢出宽：标准 seed
+   11→492 … seed 20→619；T7（再藏整个 nav 组 + 它后面的 divider）之后
+   seed 20 标准 481 / compact 473，逐档见 .tmp/tb-em-scan.json 与 .tmp/tb-t8-min.json）。
+   每步只藏一个在「更多」菜单里能找回的入口；写入组两个暂存按钮与折叠未改动
+   按钮永不藏。到 T6 之后 blame 与内联编辑只剩「更多」菜单的 more-blame /
+   edit-inline，它们与工具条走同一个 setBlameOn / editFileItem。到 T7 后
+   nav 组的 4 个按钮（上一处 / 下一处改动、后退 / 前进）也只剩「更多」菜单的
+   more-prev-hunk / more-next-hunk / more-nav-back / more-nav-forward，它们与
+   工具条共用同一个 goToHunk / navBack(repoId) / navForward(repoId)。 */
+@container ag-diff-toolbar (max-width: 1679px) {
+  .ag-diff-toolbar-groups .ag-diff-toolbar-group-view > .ag-diff-toolbar-whitespace {
+    display: none;
+  }
+}
+@container ag-diff-toolbar (max-width: 1415px) {
+  .ag-diff-toolbar-groups .ag-diff-toolbar-group-view > .ag-diff-toolbar-whitespace,
+  .ag-diff-toolbar-groups .ag-diff-toolbar-group-view > .ag-diff-toolbar-highlight {
+    display: none;
+  }
+}
+@container ag-diff-toolbar (max-width: 1167px) {
+  .ag-diff-toolbar-groups .ag-diff-toolbar-group-view > .ag-diff-toolbar-clear,
+  .ag-diff-toolbar-groups .ag-diff-toolbar-group-view > .ag-icon-btn-shell:has(> .ag-diff-toolbar-clear) {
+    display: none;
+  }
+}
+@container ag-diff-toolbar (max-width: 1139px) {
+  .ag-diff-toolbar-groups .ag-diff-toolbar-group-view > .ag-diff-toolbar-view-mode {
+    display: none;
+  }
+}
+@container ag-diff-toolbar (max-width: 875px) {
+  .ag-diff-toolbar-groups .ag-diff-toolbar-group-annotate .ag-annotate-trail-slot {
+    display: none;
+  }
+}
+@container ag-diff-toolbar (max-width: 671px) {
+  .ag-diff-toolbar-groups > .ag-diff-toolbar-group-annotate,
+  .ag-diff-toolbar-groups > .ag-toolbar-divider:has(+ .ag-diff-toolbar-group-annotate) {
+    display: none;
+  }
+}
+@container ag-diff-toolbar (max-width: 602px) {
+  .ag-diff-toolbar-groups > .ag-diff-toolbar-group-nav,
+  .ag-diff-toolbar-groups > .ag-toolbar-divider:has(+ .ag-diff-toolbar-group-view) {
+    display: none;
+  }
 }
 
 .ag-diff-context {
@@ -1644,15 +1789,15 @@ body.ag-resizing-row * {
 }
 .ag-diff-baseline-btn {
   /* Same control grammar as .ag-diff-toolbar .ag-toolbar-text-btn (the text
-     dropdown buttons one row above): --ag-icon-btn-size control height,
-     space-2 inline padding, transparent hairline until hovered, one space-1
-     gap before the shared .ag-caret. */
+     dropdown buttons one row above): the dense 28 height, space-3 inline
+     padding, transparent hairline until hovered, one space-1 gap before the
+     shared .ag-caret. */
   display: inline-flex;
   align-items: center;
   gap: var(--ag-space-1);
   max-width: 100%;
-  height: var(--ag-icon-btn-size);
-  padding: 0 var(--ag-space-2);
+  height: var(--ag-action-btn-h-dense);
+  padding: 0 var(--ag-space-3);
   border: 1px solid transparent;
   border-radius: var(--ag-radius);
   background: transparent;
@@ -2729,11 +2874,12 @@ body.ag-resizing-row * {
  * container; the query measures the thing that actually runs out of room.
  *
  * The threshold is a measurement, not a round number: with the labels shown the
- * row's fixed parts are ~600px (four filter buttons at a two-glyph label plus
- * icon and caret ≈ 70–90 each, the field's 80px floor, the count, five 24px
- * actions and the row's gaps), and the meta group has to be allowed to grow to a
- * five-digit count plus 「已选 N 项」 ≈ 120px before the labels are what breaks.
- * Below that the labels fold; every control, its title and its menu stay. */
+ * row's fixed parts are ~630px (four filter buttons at the dense 28 height with
+ * 12px inline padding, a two-glyph label plus icon and caret ≈ 75–95 each, the
+ * field's 80px floor, the count, five 24px visual icon actions and the row's
+ * gaps), and the meta group has to be allowed to grow to a five-digit count plus
+ * 「已选 N 项」 ≈ 120px before the labels are what breaks. Below that the labels
+ * fold; every control, its title and its menu stay. */
 .ag-commit-list-pane {
   container-type: inline-size;
 }
@@ -2753,8 +2899,10 @@ body.ag-resizing-row * {
   .ag-log-toolbar .ag-caret {
     display: none;
   }
-  /* Icon-only buttons tighten to the icon's own box: a 24px target with 8px of
-     padding either side is a 40px hole in a row that just ran out of room. */
+  /* Icon-only buttons tighten to the icon's own box: the shared dense action
+     keeps its 28px height, but 12px of padding either side of a 16px glyph is
+     a 40px hole in a row that just ran out of room, so only the inline padding
+     folds to the 2px sub-step. */
   .ag-log-toolbar-filters .ag-toolbar-text-btn {
     padding: 0 var(--ag-space-1-2);
   }
@@ -2777,7 +2925,7 @@ body.ag-resizing-row * {
 .ag-log-toolbar-actions {
   display: flex;
   align-items: center;
-  gap: var(--ag-space-1-2);
+  gap: var(--ag-space-1);
   flex: none;
 }
 
@@ -2793,9 +2941,11 @@ body.ag-resizing-row * {
   min-width: 80px;
 }
 .ag-toggle-btn {
-  height: var(--ag-icon-btn-size);
-  min-width: var(--ag-icon-btn-size);
-  padding: 0 var(--ag-space-1);
+  /* 收编进动作按钮密集档 (28)：与同屏的「应用全部」AntD small 并排时不再矮一
+     截。弹层 / 提示行里的文字按钮都读同一个 --ag-action-btn-h-dense。 */
+  height: var(--ag-action-btn-h-dense);
+  min-width: 0;
+  padding: 0 var(--ag-space-3);
   border: 1px solid transparent;
   border-radius: var(--ag-radius);
   background: transparent;
@@ -2825,13 +2975,15 @@ body.ag-resizing-row * {
   gap: var(--ag-space-1-2);
 }
 .ag-toggle-btn.is-inline {
+  /* The two search-mode toggles live inside the query field's suffix — they
+     keep following the field's own line, not the 28px button tier (the comment
+     above .ag-log-search-modes). */
   height: auto;
   min-width: 0;
   line-height: var(--ag-chip-h);
   padding: 0 var(--ag-space-1-2);
 }
 .ag-log-toolbar-filters .ag-toolbar-text-btn {
-  height: var(--ag-icon-btn-size);
   max-width: 220px;
   flex: 0 1 auto;
   min-width: 0;
@@ -2993,8 +3145,10 @@ body.ag-resizing-row * {
 .ag-more-filters-date {
   flex: 1;
   min-width: 0;
-  height: var(--ag-icon-btn-size);
-  padding: 0 var(--ag-space-1);
+  /* 弹层是常规档（32）：和它同一面板的 path 输入框、chip、清除链接同高，
+     不再用 24 的图标按钮度量。弹层不在 28「仅工具条 / 标题栏」的密集区里。 */
+  height: var(--ag-action-btn-h);
+  padding: 0 var(--ag-space-3);
   border: 1px solid var(--ag-border);
   border-radius: var(--ag-radius);
   background: var(--ag-elevated-bg);
@@ -3023,6 +3177,14 @@ body.ag-resizing-row * {
 }
 .ag-more-filters-path {
   font-family: var(--ag-font-mono);
+  /* Large Input 的 fontSizeLG 随 seed 走（20 时 24px / 35.6 高），会离开本面板
+     的 32 基线；把 Input 钉回与 date / chip / clear 相同的 32 身高、12 字号档。
+     只覆盖本弹层内的输入框，不改全局 AntD Input。 */
+  height: var(--ag-action-btn-h);
+  padding: 0 var(--ag-space-3);
+  border-radius: var(--ag-radius);
+  font-size: var(--ag-font-size-sm);
+  line-height: calc(var(--ag-action-btn-h) - 2px);
 }
 .ag-more-filters-chips {
   display: flex;
@@ -3030,8 +3192,9 @@ body.ag-resizing-row * {
   gap: var(--ag-space-1);
   /* Two chip rows is what the 24-path cap (`MAX_FILTER_PATHS`) is expected to
      hold at most; beyond that the list scrolls instead of pushing the clear
-     action out of the popover. */
-  max-height: calc(var(--ag-icon-btn-size) * 2 + var(--ag-space-1));
+     action out of the popover. The row height is the same 32 this panel's
+     controls use, so the cap tracks the chip's own height token. */
+  max-height: calc(var(--ag-action-btn-h) * 2 + var(--ag-space-1));
   overflow-y: auto;
 }
 .ag-more-filters-chip {
@@ -3039,8 +3202,9 @@ body.ag-resizing-row * {
   align-items: center;
   gap: var(--ag-space-1);
   max-width: 100%;
-  height: var(--ag-icon-btn-size);
-  padding: 0 var(--ag-space-2);
+  /* 常规档：弹层内的可点件统一 32 / 12，跟 date 与 clear 同一条基线。 */
+  height: var(--ag-action-btn-h);
+  padding: 0 var(--ag-space-3);
   border: 1px solid var(--ag-border);
   border-radius: var(--ag-radius);
   background: var(--ag-elevated-bg);
@@ -3068,8 +3232,9 @@ body.ag-resizing-row * {
 }
 .ag-more-filters-clear {
   align-self: flex-start;
-  height: var(--ag-icon-btn-size);
-  padding: 0 var(--ag-space-1);
+  /* 常规档 32；文本按钮的横向内边距与动作按钮一致，不再贴着 24。 */
+  height: var(--ag-action-btn-h);
+  padding: 0 var(--ag-space-3);
   border: 1px solid transparent;
   border-radius: var(--ag-radius);
   background: transparent;
@@ -3086,8 +3251,11 @@ body.ag-resizing-row * {
   outline-offset: 1px;
 }
 .ag-log-scan-continue {
-  height: var(--ag-icon-btn-size);
-  padding: 0 var(--ag-space-2);
+  /* 提示行 / 空态 / 汇总条里的一次性文字动作：走 28 密集档，与同屏工具条按钮
+     同高。唯独落在 `.ag-log-more`（`--ag-commit-row-h` 26）里的那一颗例外：
+     那一行由 COMMIT_ROW_HEIGHT 锁定为「正好一行、不挪动」，见下方覆盖。 */
+  height: var(--ag-action-btn-h-dense);
+  padding: 0 var(--ag-space-3);
   border: 1px solid var(--ag-border);
   border-radius: var(--ag-radius);
   background: var(--ag-elevated-bg);
@@ -3103,6 +3271,12 @@ body.ag-resizing-row * {
 .ag-log-scan-continue:focus-visible {
   outline: var(--ag-focus-width) solid var(--ag-focus-ring);
   outline-offset: 1px;
+}
+/* 分页加载 / 不含更多 / 扫描继续：`.ag-log-more` 的 26 是 DESIGN.md 5.10 的
+   「正好一行」（lib/graph.ts 的 COMMIT_ROW_HEIGHT 镜像），28 会把这一行撑出
+   2px 并破坏 `graph.test.ts` 断言的行盒。这里保留 24 作为唯一的固定行例外。 */
+.ag-log-more .ag-log-scan-continue {
+  height: var(--ag-icon-btn-size);
 }
 
 /*
@@ -3441,8 +3615,8 @@ body.ag-resizing-row * {
 }
 .ag-detail-hash {
   font-family: var(--ag-font-mono);
-  /* Text role: monospace hash label. */
-  color: var(--ag-accent-text);
+  /* Text role: monospace hash label. Metadata, not an active state: neutral ink. */
+  color: var(--ag-text-secondary);
   margin-bottom: var(--ag-space-1);
 }
 .ag-detail-author {
@@ -3946,17 +4120,44 @@ body.ag-resizing-row * {
   flex-direction: column;
   gap: var(--ag-space-3);
   padding-top: var(--ag-space-1);
+  /* 诊断：让 @container 回退以对话框正文实际宽度为准（见 .ag-field 的窄屏规则）。 */
+  container-type: inline-size;
 }
 
+/* Field = 固定 label 列 + 控件列。label 不再压在控件上方，行高也不再
+   由两级文字叠出来；窄对话框里 @container 把它折回上下堆叠。 */
 .ag-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ag-space-1);
+  display: grid;
+  grid-template-columns: minmax(88px, 8.5em) minmax(0, 1fr);
+  column-gap: var(--ag-space-3);
+  row-gap: var(--ag-space-1);
+  align-items: center;
+}
+
+.ag-field > .ag-field-label {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
+  padding-top: var(--ag-space-1-4);
+}
+
+.ag-field > :not(.ag-field-label) {
+  grid-column: 2;
+}
+
+/* 无 label 的手写 .ag-field（只有提示/列表）不该留出空的第一列。 */
+.ag-field:not(:has(> .ag-field-label)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ag-field:not(:has(> .ag-field-label)) > * {
+  grid-column: 1;
 }
 
 .ag-field-label {
   color: var(--ag-text-secondary);
   font-size: var(--ag-font-size-sm);
+  line-height: var(--ag-leading-ui);
 }
 
 .ag-field-hint {
@@ -3967,6 +4168,23 @@ body.ag-resizing-row * {
 
 .ag-field-sub {
   margin-top: var(--ag-space-1);
+}
+
+/* 窄对话框（正文容器 ≤ 360px）：label 回到控件上方，单列堆叠。 */
+@container (max-width: 360px) {
+  .ag-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ag-field > .ag-field-label,
+  .ag-field > :not(.ag-field-label) {
+    grid-column: 1;
+  }
+
+  .ag-field > .ag-field-label {
+    grid-row: auto;
+    padding-top: 0;
+  }
 }
 
 .ag-dialog-hint,
@@ -4082,8 +4300,8 @@ body.ag-resizing-row * {
 /* Settings */
 
 /* 设置弹窗外壳：尺寸按窗口百分比固定（宽度 72% 写在 Modal 的 width 上，
-   高度在这里钉为 82vh），弹窗整体不随内容增长——正文在页签内容区内部
-   滚动，页脚按钮行始终钉在弹窗底部。 */
+   高度在这里钉为 82vh），弹窗整体不随内容增长——正文在左导航右侧的内容区
+   内部滚动，页脚按钮行始终钉在弹窗底部。 */
 .ag-settings-modal .ant-modal-content {
   display: flex;
   flex-direction: column;
@@ -4098,20 +4316,90 @@ body.ag-resizing-row * {
   overflow: hidden;
 }
 
-/* 页签栏固定在正文顶部，滚动只发生在 content-holder（antd 已给它
-   flex:auto 与 min-height:0，这里只补上 overflow 的滚动条）。 */
-.ag-settings-modal .ant-tabs {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.ag-settings-modal .ant-tabs-content-holder {
-  overflow: auto;
-}
-
 .ag-settings-modal .ant-modal-footer {
   flex: 0 0 auto;
   margin-bottom: 0;
+}
+
+/* 左导航 + 右内容（5.5）。导航列不滚：1100×700 下 9 项一行一项全部可见；
+   只有内容区滚动，页脚保持固定。 */
+.ag-settings-layout {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ag-settings-nav {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--ag-space-1);
+  width: 168px;
+  padding: var(--ag-space-1) var(--ag-space-2) var(--ag-space-1) 0;
+  border-right: 1px solid var(--ag-border);
+  overflow-y: auto;
+}
+
+.ag-settings-nav-item {
+  display: block;
+  width: 100%;
+  padding: var(--ag-space-1) var(--ag-space-2);
+  border: 0;
+  border-radius: var(--ag-radius-sm);
+  background: none;
+  color: var(--ag-text-primary);
+  font: inherit;
+  font-size: var(--ag-font-size-sm);
+  line-height: var(--ag-leading-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ag-settings-nav-item:hover {
+  background: var(--ag-hover-bg);
+}
+
+.ag-settings-nav-item.is-active {
+  background: var(--ag-selected-bg);
+  color: var(--ag-text-primary);
+  font-weight: var(--ag-weight-strong);
+  box-shadow: inset 2px 0 0 var(--ag-accent-fill);
+}
+
+.ag-settings-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 var(--ag-space-1) 0 var(--ag-space-3);
+  overflow: auto;
+  container-type: inline-size;
+}
+
+.ag-settings-pane {
+  max-width: 560px;
+}
+
+.ag-settings-pane[hidden] {
+  display: none;
+}
+
+.ag-settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-2);
+}
+
+.ag-settings-group-title {
+  margin: 0;
+  padding: 0 var(--ag-space-1);
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-sm);
+  font-weight: var(--ag-weight-strong);
+}
+
+.ag-settings-number {
+  width: 120px;
 }
 
 .ag-settings-section {
@@ -4141,6 +4429,14 @@ textarea.ag-settings-textarea {
 }
 
 .ag-settings-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--ag-space-2);
+}
+
+/* A debounced settings write that failed: the error line and its 重试 action sit
+   on one row instead of the button being lost in the dialog footer. */
+.ag-settings-save-error {
   display: flex;
   align-items: center;
   gap: var(--ag-space-2);
@@ -4836,7 +5132,7 @@ textarea.ag-settings-textarea {
 /* Branch favorites + palette disabled */
 
 .ag-branch-favorite {
-  color: var(--ag-status-conflict-text);
+  color: var(--ag-status-warning-text);
   font-size: var(--ag-font-size-sm);
   width: var(--ag-icon-size);
   flex: none;
@@ -5634,8 +5930,8 @@ textarea.ag-settings-textarea {
 }
 .ag-blame-hash {
   font-family: var(--ag-font-mono);
-  /* Text role: hash label. */
-  color: var(--ag-accent-text);
+  /* Text role: hash label. Metadata, not an active state: neutral ink. */
+  color: var(--ag-text-secondary);
   flex: none;
 }
 .ag-blame-author {
@@ -5732,7 +6028,8 @@ textarea.ag-settings-textarea {
   color: var(--ag-text-secondary);
 }
 .ag-console-output pre {
-  /* 6px, off the scale -- see the spacing note in theme/tokens.css. */
+  /* 6px: compact's --ag-space-2 (Q3) and between the standard 4/8 steps; kept
+     literal as a one-off output inset, see the spacing note in theme/tokens.css. */
   margin: 6px 0 0;
   white-space: pre-wrap;
   word-break: break-word;
@@ -6465,7 +6762,7 @@ textarea.ag-settings-textarea {
 }
 .ag-blame-cell.is-hidden .ag-blame-hash {
   text-decoration: line-through;
-  text-decoration-color: color-mix(in srgb, var(--ag-accent-text) 60%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--ag-text-secondary) 60%, transparent);
 }
 .ag-blame-hidden-notice {
   display: flex;
@@ -6643,6 +6940,7 @@ textarea.ag-settings-textarea {
   background: none;
   padding: 0 var(--ag-space-1-2);
   color: var(--ag-text-secondary);
+  /* Chevron glyph only (aria-expanded state is on the button) -> xxs allowed. */
   font-size: var(--ag-font-size-xxs);
   cursor: pointer;
 }
@@ -6659,7 +6957,9 @@ textarea.ag-settings-textarea {
 }
 .ag-3p-eco {
   flex: 0 0 auto;
-  font-size: var(--ag-font-size-xxs);
+  /* Word text ("Cargo + npm"), not a glyph marker: 字号规则表 says xxs (10px)
+     is badge/glyph only and the smallest readable size is xs (11px). */
+  font-size: var(--ag-font-size-xs);
   color: var(--ag-text-secondary);
 }
 .ag-3p-spdx {

@@ -61,11 +61,37 @@ impl GixRepo {
     }
 
     fn status_with_patterns(&self, patterns: &[String]) -> Result<Vec<Change>, GitError> {
-        let repo = self.local();
+        let mut repo = self.local();
+        // Reading status must not fail because `core.safecrlf=true` turns the
+        // filter pipeline's round-trip *warning* into an error: `git status` is
+        // read-only and exits 0, only `git add` refuses. gix reports that error
+        // from its worktree status worker as `status: ... CRLF would be
+        // replaced by LF`. Suppress just that check on this thread-local
+        // in-memory handle when the configured value resolves to `Fail`; every
+        // other setting (absent, false, warn, eol/autocrlf/filters) is left
+        // alone. The override is never written to disk.
+        if safecrlf_would_fail_status(&repo) {
+            let mut snapshot = repo.config_snapshot_mut();
+            let _ = snapshot
+                .set_value(&gix::config::tree::Core::SAFE_CRLF, "false")
+                .map_err(|err| GitError::io(format!("status: config: {err}")))?;
+            snapshot
+                .commit()
+                .map_err(|err| GitError::io(format!("status: config: {err}")))?;
+        }
         let index = repo
             .index_or_empty()
             .map_err(|err| GitError::io(format!("status: index: {err}")))?;
         let state: &gix::index::State = &index;
+        // gix-status 0.13 joins its worker with `expect("no panic")`, and on
+        // Windows its path conversion panics on index bytes that are not UTF-8
+        // (a legacy CP936 name planted by `git read-tree`). A read-only status
+        // must not take the process down: hand the worker a lossy (U+FFFD)
+        // in-memory copy of the index instead of the raw one, and report its
+        // paths with the same lossy decode the CLI lane documents. The index
+        // file itself is untouched; an all-UTF-8 index takes the original path.
+        let lossy_state = lossy_status_state(state);
+        let state = lossy_state.as_ref().unwrap_or(state);
 
         // Low-level visitor API on purpose: the high-level
         // `status(..).into_index_worktree_iter()` folds "modified right after
@@ -98,16 +124,23 @@ impl GixRepo {
         )
         .map_err(|err| GitError::io(format!("status: {err}")))?;
 
+        // With a lossy state in play the visitor's paths are already the
+        // U+FFFD form; decode them the same lossy way instead of failing.
+        let lossy_paths = lossy_state.is_some();
         let mut changes = Vec::with_capacity(collector.entries.len());
         for (path, kind) in collector.entries {
-            changes.push(Change::new(path_from_bytes(&path)?, kind, Stage::Unstaged));
+            changes.push(Change::new(
+                status_path_from_bytes(&path, lossy_paths)?,
+                kind,
+                Stage::Unstaged,
+            ));
         }
         // Conflicts are reported from the index itself (stage 1/2/3) and
         // deduplicated per path, independent of the visitor output.
         for (path, conflict) in conflicted_paths(state) {
             changes.push(
                 Change::new(
-                    path_from_bytes(path)?,
+                    status_path_from_bytes(path, lossy_paths)?,
                     ChangeKind::Conflict,
                     Stage::Unstaged,
                 )
@@ -1811,6 +1844,73 @@ fn commit_touches_paths(repo: &gix::Repository, id: Oid, paths: &[RepoPath]) -> 
             Err(_) => PathTouch::Unknown,
         }
     }
+}
+
+/// True when `core.safecrlf` resolves to the strict (round-trip failure)
+/// setting, the one gix turns into a worktree-status error. `warn`, `false` and
+/// an absent key are not fatal for a read-only status and are left untouched.
+fn safecrlf_would_fail_status(repo: &gix::Repository) -> bool {
+    use gix::config::tree::Core;
+    let Some(value) = repo.config_snapshot().string("core.safecrlf") else {
+        return false;
+    };
+    matches!(
+        Core::SAFE_CRLF.try_into_safecrlf(value),
+        Ok(gix::filter::plumbing::pipeline::CrlfRoundTripCheck::Fail)
+    )
+}
+
+/// An in-memory copy of `state` whose paths have been replaced by their lossy
+/// (U+FFFD) UTF-8 form, for gix-status versions whose path conversion panics on
+/// non-UTF-8 index bytes. Returns `None` when every path is valid UTF-8, so an
+/// ordinary repository keeps the untouched state and report.
+///
+/// Entry `stat`/`id`/`flags`/`mode` are preserved; nothing is written back to the
+/// index file. A rewritten path does not exist on disk, so the status row for it
+/// is the honest "deleted from the worktree" one, shown with the lossy name.
+fn lossy_status_state(state: &gix::index::State) -> Option<gix::index::State> {
+    let lossy_paths: Vec<Vec<u8>> = state
+        .entries()
+        .iter()
+        .map(|entry| entry.path(state).to_vec())
+        .filter(|path| std::str::from_utf8(path).is_err())
+        .map(|path| native_string(BStr::new(&path)).into_bytes())
+        .collect();
+    if lossy_paths.is_empty() {
+        return None;
+    }
+    let mut lossy = gix::index::State::new(state.object_hash());
+    lossy.set_timestamp(state.timestamp());
+    let mut lossy_paths = lossy_paths.into_iter();
+    for entry in state.entries() {
+        let path: &[u8] = entry.path(state).as_ref();
+        let rendered = if std::str::from_utf8(path).is_ok() {
+            path.to_vec()
+        } else {
+            lossy_paths
+                .next()
+                .expect("one lossy path per non-UTF-8 entry")
+        };
+        lossy.dangerously_push_entry(
+            entry.stat,
+            entry.id,
+            entry.flags,
+            entry.mode,
+            BStr::new(&rendered),
+        );
+    }
+    lossy.sort_entries();
+    Some(lossy)
+}
+
+/// Decode a path the status lane reports. When the worker ran on the lossy state
+/// the path is already valid UTF-8 (U+FFFD); otherwise keep the strict check so
+/// invalid paths elsewhere still surface as errors.
+fn status_path_from_bytes(bytes: &[u8], lossy_allowed: bool) -> Result<RepoPath, GitError> {
+    if lossy_allowed {
+        return Ok(RepoPath::from_git_output(native_string(BStr::new(bytes))));
+    }
+    path_from_bytes(bytes)
 }
 
 fn path_from_bytes(bytes: &[u8]) -> Result<RepoPath, GitError> {

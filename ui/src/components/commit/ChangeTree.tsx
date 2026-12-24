@@ -9,6 +9,7 @@ import {
   checkState,
   collectKeys,
   flattenRows,
+  middleEllipsisPath,
   renameSourceOf,
   rowIndent,
   type ChangeSection,
@@ -376,6 +377,7 @@ export function ChangeTree({
           aria-selected={isActive}
           aria-expanded={isOpen}
           {...setMembership}
+          title={node.path}
           onClick={() => onToggleExpand(node.id)}
           onMouseDown={(event) => claimRowFocus(event, index)}
           onContextMenu={(event) => {
@@ -395,7 +397,9 @@ export function ChangeTree({
           <span className={`ag-row-icon is-folder ${node.children.length > 0 ? 'has-changes' : ''}`}>
             <FolderOutlined />
           </span>
-          <span className="ag-row-name">{node.name}</span>
+          <span className="ag-row-name">
+            {node.pathEllipsis ? middleEllipsisPath(node.name) : node.name}
+          </span>
           <span className="ag-row-count">{t('commit.fileCount', { count: node.fileCount })}</span>
           <span className="ag-row-path">{node.path}</span>
         </div>
@@ -492,7 +496,9 @@ export function ChangeTree({
             <span className={`ag-change-rename-new ${node.kind ? badgeClass(node.kind) : ''}`}>{node.name}</span>
           </span>
         ) : (
-          <span className={`ag-row-name ${node.kind ? badgeClass(node.kind) : ''}`}>{node.name}</span>
+          <span className={`ag-row-name ${node.kind ? badgeClass(node.kind) : ''}`}>
+            {node.pathEllipsis ? middleEllipsisPath(node.name) : node.name}
+          </span>
         )}
         {node.kind ? (
           <StatusBadge

@@ -34,14 +34,22 @@ IDEA の情報密度、ドッキング型のツールウィンドウ、キーボ
 
 JVM ベースの IDE が便利なのは、こうした環境がすでに整っているからです。一方で、
 ネイティブシェルには不要な起動時間とメモリの負担も背負っています。ai-git は
-ワークフローを残しつつ、初日から厳格なパフォーマンス予算を設けて CI で検証します。
+ワークフローを残しつつ、初日から厳格なパフォーマンス予算を設けています。すべての
+数字が CI で同じように検証されるわけではないので、下表は各行の検証方法も示します
+（DESIGN.md §3）：
 
-| 予算 | 目標 |
-| --- | --- |
-| 起動から操作可能になるまで | < 300 ms |
-| アイドル時の常駐メモリ | < 150 MB |
-| 10 万ファイルのリポジトリで `git status` | < 2 s |
-| 100 万コミットのログ検索 | < 100 ms |
+| 予算 | 目標 | 検証方法 |
+| --- | --- | --- |
+| 起動から操作可能になるまで | < 300 ms | CI プロキシ `cold-open`（キャッシュ削除後のエンジン起動＋スケルトン初回描画）——文字どおりの webview TTI ではない |
+| アイドル時の常駐メモリ | < 150 MB | CI 実測 `rss`——エンジンプロセスだけを測定し、webview プロセスは含まない |
+| 10 万ファイルのリポジトリで `git status` | < 2 s | CI 実測 `status`（ウォームキャッシュ） |
+| 100 万コミットのログ検索 | < 100 ms | CI プロキシ `log`——1000 行 1 ページの取得。60fps のスクロール自体は手動確認 |
+
+DESIGN.md §3 の残りには、CI が確認できない webview 専用の 4 行があり、
+`docs/manual-smoke-checklist.md` の手動スモークチェックリストだけで確認します：
+クリックフィードバック 50 ms、テーマ切替 100 ms、レイアウトドラッグ 60fps、
+言語切替 100 ms。`bench coverage` は 13 行すべての実測／プロキシ／手動の
+分類を出力します。
 
 ## できること
 
@@ -60,8 +68,10 @@ JVM ベースの IDE が便利なのは、こうした環境がすでに整っ�
 - **キーボード中心のシェル**：複数リポジトリのタブ、ブランチメニュー、
   Ctrl+Shift+P のコマンドパレット、`?` のショートカット一覧、
   Ctrl+Shift+T で閉じたタブを開き直す。
-- **Git はそのまま Git**：エンジンは gix + libgit2 + システムの git。認証情報は
-  ディスクに書き込みません。
+- **Git はそのまま Git**：エンジンは gix + libgit2 + システムの git。Session モードの
+  認証情報はこのプロセスのメモリにだけ留まり、アプリのファイルやログには書きません。
+  既定の Keyring モードは git の credential helper に渡し、システムのキーチェーンに
+  保存するかディスクに書くかは helper が決めます。
 
 機能仕様とロードマップの全体は DESIGN.md §2 を参照してください。
 
@@ -214,8 +224,10 @@ Submodule、LFS の各タブも同じ下部ドックに並んでいます。
 設定は 2 つ目のアプリではなくダイアログです。見た目（テーマ、言語、スケール、
 フォントサイズ、密度、コントラスト）を決めると、同じタブ列で Git の動作、Diff
 オプション、外部ツール、更新チャネル、プライバシー、リポジトリ別上書き、
-サードパーティ表示へ進めます。認証情報はディスクに書き込みません
-（DESIGN.md §4.10）。
+サードパーティ表示へ進めます。認証情報はアプリ独自の保管領域ではなく git の
+helper に任せます：Session モードはメモリにだけ保持し（アプリのファイルやログには
+書かない）、既定の Keyring モードは git の credential helper に渡すため、
+システムのキーチェーンやディスクに保存される場合があります（DESIGN.md §4.10）。
 
 ### コマンドパレット
 
@@ -312,8 +324,10 @@ npm run check-bindings --prefix ui
 npm run build --prefix ui
 ```
 
-同じ検査は GitHub Actions のワークフロー（`.github/workflows/ci.yml`）でも
-実行されます。CI で観測できない手順は `docs/` にあります（DESIGN.md 決定 D37）。
+上の品質ゲートは GitHub Actions のワークフロー（`.github/workflows/ci.yml`）で実行されます。
+パフォーマンスゲートは同じワークフローと `.github/workflows/bench.yml` の別ジョブで、
+DESIGN.md §3 のどの行をどう検証するかは下のパフォーマンス計測に書いています。
+CI で観測できない手順は `docs/manual-smoke-checklist.md` にあります（DESIGN.md 決定 D37）。
 
 `check-i18n` は、Rust クレートが発行しうるすべてのエンジンメッセージキーが
 `en-US` と `zh-CN` の両方にコピーされているか検証します
@@ -340,15 +354,27 @@ Prompt なら既に満たされています）。テストバイナリ内の Git
 
 ### パフォーマンス計測
 
-本文冒頭の予算を測る方法です（release ビルド、3 回中の最良値）：
+本文冒頭の予算は `bench` crate で検証します（release ビルド、共有の
+`ubuntu-22.04` runner 上で 3 回中の最良値。しきい値はこのマシンクラス専用）。
+各コマンドは、その行を実測するのか宣言済みのプロキシなのかを出力します：
 
 ```bash
 cargo build --release -p ai-git-bench
-./target/release/bench status 100000        # < 2s
-./target/release/bench log 1000000          # < 100ms
-./target/release/bench open 100000          # < 300ms
-./target/release/bench incremental 100000   # < 300ms
+./target/release/bench status 100000        # 実測：ウォーム 10 万ファイル status < 2s
+./target/release/bench incremental 100000   # 実測：エンジン側スコープ status < 300ms
+./target/release/bench rss                  # 実測：エンジンプロセスの RSS < 150MB（webview なし）
+./target/release/bench log 1000000          # 60fps スクロールのプロキシ：1000 行 1 ページ取得 < 100ms
+./target/release/bench open 100000          # プロキシ open-warm（ウォームエンジン起動）で、起動 TTI ではない
+./target/release/bench cold-open 100000     # 起動 TTI のプロキシ：キャッシュ削除後エンジン起動 + スケルトン初回描画
+./target/release/bench diff 10000           # Diff 描画のプロキシ：gix 読み込み + Myers 計算（React 描画なし）
+./target/release/bench switch 5             # リポジトリ切替のプロキシ：キャッシュ優先のエンジン再オープン（再描画なし）
+./target/release/bench coverage             # 13 行すべて：実測／プロキシ／手動
 ```
+
+`bench coverage` が分類の正典です（`DESIGN.md` §3）。webview 専用の 4 行——
+クリックフィードバック < 50 ms、テーマ切替 < 100 ms、レイアウトドラッグ 60fps、
+言語切替 < 100 ms——は CI では測れず、`docs/manual-smoke-checklist.md` の
+手動スモークチェックリストで確認します。
 
 ## パッケージング
 
@@ -358,10 +384,12 @@ npx tauri build                                  # DESIGN.md 4.11 に従いイ�
 npx tauri build --no-bundle                      # 実行ファイルのみ
 ```
 
-署名、自動アップデート、macOS の公証パイプラインは DESIGN.md 4.11 に記載されており、
-本リポジトリではまだ組み込まれていません。
+リリースビルドは `.github/workflows/release.yml` を使います。`v<version>` タグ（`src-tauri/tauri.conf.json` の version と一致する必要があります）を push すると、6 プラットフォーム向けのビルド、updater アーカイブへの署名、`latest.json` の生成、**下書き** GitHub Release の作成までを行います。手動の `workflow_dispatch` は既定で preflight のみ（`dry_run: true`）です。署名・公証と必要な GitHub variables/secrets は [docs/release.md](docs/release.md) に記載しています。このパイプラインは GitHub のランナーでまだ実行しておらず、下書きは候補成果物が `docs/manual-smoke-checklist.md` の A 群と B 群に合格してから公開します。背景は DESIGN.md 4.11 を参照してください。
 
 ## ライセンス
 
 Apache License 2.0 または MIT ライセンス（選択可、`Cargo.toml` の workspace
 メタデータを参照）のいずれかの下で配布されます。
+
+セキュリティ報告は [docs/SECURITY.md](docs/SECURITY.md)、変更履歴は
+[CHANGELOG.md](CHANGELOG.md) を参照してください。

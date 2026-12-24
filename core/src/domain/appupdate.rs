@@ -433,8 +433,16 @@ pub fn validate_endpoint(url: &str) -> Result<(), EndpointError> {
 /// request this build sends cannot drift apart at runtime — a mismatch there is a
 /// 404 that looks like "you are up to date".
 pub fn updater_target() -> &'static str {
-    match (std::env::consts::OS, std::env::consts::ARCH) {
+    updater_target_for(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// The pure half of [`updater_target`], so the whole shipped matrix can be
+/// asserted from one host instead of only the one triple this test happens to
+/// run on.
+fn updater_target_for(os: &str, arch: &str) -> &'static str {
+    match (os, arch) {
         ("windows", "x86_64") => "windows-x86_64",
+        ("windows", "aarch64") => "windows-aarch64",
         ("linux", "x86_64") => "linux-x86_64",
         ("linux", "aarch64") => "linux-aarch64",
         ("macos", "x86_64") => "darwin-x86_64",
@@ -915,6 +923,7 @@ mod tests {
         assert!(
             [
                 "windows-x86_64",
+                "windows-aarch64",
                 "linux-x86_64",
                 "linux-aarch64",
                 "darwin-x86_64",
@@ -924,5 +933,18 @@ mod tests {
             .contains(&target),
             "unknown updater target {target}"
         );
+    }
+
+    #[test]
+    fn target_matrix_covers_every_shipped_installer_platform() {
+        // Reading the matrix through the pure half keeps windows-aarch64 from
+        // being a branch only a Windows ARM runner could ever reach.
+        assert_eq!(updater_target_for("windows", "x86_64"), "windows-x86_64");
+        assert_eq!(updater_target_for("windows", "aarch64"), "windows-aarch64");
+        assert_eq!(updater_target_for("linux", "x86_64"), "linux-x86_64");
+        assert_eq!(updater_target_for("linux", "aarch64"), "linux-aarch64");
+        assert_eq!(updater_target_for("macos", "x86_64"), "darwin-x86_64");
+        assert_eq!(updater_target_for("macos", "aarch64"), "darwin-aarch64");
+        assert_eq!(updater_target_for("freebsd", "x86_64"), "unsupported");
     }
 }

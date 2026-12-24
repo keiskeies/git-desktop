@@ -1,0 +1,16 @@
+# Code owners: the maintainer is the only required reviewer for every path,
+# with explicit entries for the supply-chain and CI policy files so a change
+# there cannot land without the maintainer's review.
+* @keiskeies
+
+/.github/ @keiskeies
+/.github/workflows/ @keiskeies
+/.github/dependabot.yml @keiskeies
+/scripts/supply-chain/ @keiskeies
+/scripts/ci/ @keiskeies
+/scripts/check-csp.mjs @keiskeies
+/scripts/licenses.mjs @keiskeies
+/Cargo.lock @keiskeies
+/ui/package-lock.json @keiskeies
+/.npmrc @keiskeies
+/ui/.npmrc @keiskeies

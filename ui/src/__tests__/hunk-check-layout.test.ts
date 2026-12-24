@@ -35,6 +35,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { FONT_SIZE_DEFAULT, FONT_SIZE_MAX, FONT_SIZE_MIN } from '../store/appStore';
 
 const APP_CSS = fs.readFileSync(path.resolve(import.meta.dirname, '../styles/app.css'), 'utf8');
 const HOVER_CSS = fs.readFileSync(path.resolve(import.meta.dirname, '../styles/diff-hover.css'), 'utf8');
@@ -72,6 +73,69 @@ function tokenPx(name: string): number {
   const num = /^(\d+(?:\.\d+)?)px$/.exec(token(name));
   assert.ok(num, `--${name} is not a plain px value`);
   return Number(num[1]);
+}
+
+/** Split `value` on `separator` only where it is not nested in parentheses. */
+function splitTopLevel(value: string, separator: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index];
+    if (char === '(') depth += 1;
+    else if (char === ')') depth -= 1;
+    else if (depth === 0 && char === separator) {
+      parts.push(value.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parts.push(value.slice(start));
+  return parts.map((part) => part.trim());
+}
+
+/**
+ * A CSS length token evaluated at a given `--ag-font-size` seed.
+ *
+ * `--ag-diff-row-h` stopped being a plain px number: tokens.css spells it as
+ * `max(18px, calc(var(--ag-font-size) * var(--ag-leading-ui)))`, so the adopt-fit
+ * arithmetic has to resolve the expression rather than regex one number out of
+ * it. The grammar accepted here is only the one that token uses — a px or
+ * unitless literal, `var(--token)`, `calc(a * b)` / `calc(a + b)`, and
+ * `max(a, b)` / `min(a, b)` — and anything else fails with an explicit message
+ * instead of a NaN that would make every comparison silently false.
+ */
+function lengthPx(expr: string, seed: number): number {
+  const value = expr.trim();
+  const px = /^(\d+(?:\.\d+)?)px$/.exec(value);
+  if (px) return Number(px[1]);
+  const unitless = /^(\d+(?:\.\d+)?)$/.exec(value);
+  if (unitless) return Number(unitless[1]);
+  const varRef = /^var\(--([\w-]+)\)$/.exec(value);
+  if (varRef) {
+    return varRef[1] === 'ag-font-size' ? seed : lengthPx(token(varRef[1]), seed);
+  }
+  const call = /^(calc|max|min)\(([\s\S]*)\)$/.exec(value);
+  if (!call) {
+    assert.fail(`cannot resolve '${value}' as a CSS length at font-size seed ${seed}px`);
+  }
+  const [, fn, args] = call as RegExpExecArray;
+  if (fn === 'max' || fn === 'min') {
+    const values = splitTopLevel(args, ',').map((part) => lengthPx(part, seed));
+    return fn === 'max' ? Math.max(...values) : Math.min(...values);
+  }
+  for (const [operator, combine] of [
+    ['*', (a: number, b: number) => a * b],
+    ['+', (a: number, b: number) => a + b],
+  ] as const) {
+    const parts = splitTopLevel(args, operator);
+    if (parts.length === 2) return combine(lengthPx(parts[0], seed), lengthPx(parts[1], seed));
+  }
+  return lengthPx(args, seed);
+}
+
+/** A token whose value is a length expression, at a font-size seed. */
+function tokenLengthPx(name: string, seed: number): number {
+  return lengthPx(token(name), seed);
 }
 
 /**
@@ -197,9 +261,75 @@ test('ag-hunk-check: sizing and gutter widths share the same tokens', () => {
   assert.ok(arrow, 'the .ag-gutter-adopt rule is gone while SideBySideView still applies the class');
   assert.equal(arrow.decls.get('width'), 'var(--ag-band-adopt-size)');
   assert.equal(arrow.decls.get('height'), 'var(--ag-band-adopt-size)');
-  assert.ok(
-    tokenPx('ag-band-adopt-size') <= tokenPx('ag-diff-row-h'),
-    `the adopt target (${tokenPx('ag-band-adopt-size')}px) no longer fits a diff row (${tokenPx('ag-diff-row-h')}px)`,
+  // The row height scales with the reader's font size, so the fit is checked at
+  // every valid seed from the same FONT_SIZE_* bounds the font-size store uses.
+  const adopt = tokenPx('ag-band-adopt-size');
+  for (let seed = FONT_SIZE_MIN; seed <= FONT_SIZE_MAX; seed += 1) {
+    const row = tokenLengthPx('ag-diff-row-h', seed);
+    assert.ok(
+      adopt <= row,
+      `the adopt target (${adopt}px) no longer fits a diff row (${row}px) at font-size seed ${seed}px`,
+    );
+  }
+});
+
+test('diff row height follows the font-size seed and keeps its floor', () => {
+  // tokens.css publishes one number, max(18px, font-size × leading-ui). At the
+  // 13px default that is 18.2px; at the 20px maximum 28px; at the 11px minimum
+  // the 15.4px product sits below the 18px D233 floor so the floor governs.
+  // The expected values are products of the published tokens and the real
+  // FONT_SIZE_* bounds, not another copy of the numbers.
+  const leading = Number(token('ag-leading-ui'));
+  assert.ok(Number.isFinite(leading), '--ag-leading-ui is not a number');
+  // A zero seed leaves only the px branch of the max(), which is the floor.
+  const floor = tokenLengthPx('ag-diff-row-h', 0);
+  const close = (actual: number, expected: number) => Math.abs(actual - expected) < 1e-9;
+
+  assert.ok(close(tokenLengthPx('ag-diff-row-h', FONT_SIZE_DEFAULT), FONT_SIZE_DEFAULT * leading));
+  assert.ok(close(tokenLengthPx('ag-diff-row-h', FONT_SIZE_MAX), FONT_SIZE_MAX * leading));
+  assert.equal(
+    tokenLengthPx('ag-diff-row-h', FONT_SIZE_MIN),
+    floor,
+    'at the 11px minimum the scaled leading must not drop below the floor',
+  );
+  assert.ok(FONT_SIZE_MIN * leading < floor, 'precondition: the minimum seed sits below the floor');
+  assert.ok(FONT_SIZE_DEFAULT * leading > floor, 'precondition: the default seed sits above the floor');
+
+  let previous = -Infinity;
+  for (let seed = FONT_SIZE_MIN; seed <= FONT_SIZE_MAX; seed += 1) {
+    const row = tokenLengthPx('ag-diff-row-h', seed);
+    assert.ok(row >= previous, `row height shrinks between seed ${seed - 1} and seed ${seed}`);
+    previous = row;
+  }
+});
+
+test('wrap mode lets a code row grow while a single-line row still fills the row token', () => {
+  const wrapRow = APP_RULES.find((r) => r.sel === '.ag-diff-view.is-wrap .ag-sbs-row');
+  assert.ok(wrapRow, 'the wrap side-by-side row rule is gone');
+  assert.equal(wrapRow.decls.get('height'), 'auto', 'a wrapped side-by-side row must be free to grow');
+  assert.equal(
+    wrapRow.decls.get('min-height'),
+    'var(--ag-diff-row-h)',
+    'a wrapped side-by-side row must still fill one row token when it stays on one line',
+  );
+  const columns = wrapRow.decls.get('grid-template-columns') ?? '';
+  assert.match(columns, /minmax\(0, 1fr\)/, 'the wrap row still has no shrinkable code column');
+  assert.ok(!columns.includes('max-content'), 'a wrap column is still sized to max-content and cannot wrap');
+
+  const wrapCode = APP_RULES.find((r) => r.sel === '.ag-diff-view.is-wrap .ag-code');
+  assert.ok(wrapCode, 'wrap mode no longer turns the code cells into pre-wrap');
+  assert.equal(wrapCode.decls.get('white-space'), 'pre-wrap');
+  assert.equal(wrapCode.decls.get('overflow-wrap'), 'anywhere');
+
+  const unified = APP_RULES.find((r) => r.sel === '.ag-unified-row');
+  assert.ok(unified, 'the unified row base rule is gone');
+  assert.equal(unified.decls.get('min-height'), 'var(--ag-diff-row-h)');
+  assert.equal(unified.decls.get('line-height'), 'var(--ag-diff-row-h)');
+  const unifiedWrap = APP_RULES.find((r) => r.sel === '.ag-diff-view.is-wrap .ag-unified-row');
+  assert.match(
+    unifiedWrap?.decls.get('grid-template-columns') ?? '',
+    /minmax\(0, 1fr\)/,
+    'the wrap unified row still has no shrinkable code column',
   );
 });
 

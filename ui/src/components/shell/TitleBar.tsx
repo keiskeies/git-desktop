@@ -3,7 +3,7 @@ import { App as AntApp, Tooltip } from 'antd';
 import {
   BranchesOutlined,
   CloudDownloadOutlined,
-  CloudSyncOutlined,
+  CloudUploadOutlined,
   DownOutlined,
   SettingOutlined,
   SyncOutlined,
@@ -15,6 +15,8 @@ import { useLogStore } from '../../store/logStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useUiStore } from '../../store/uiStore';
 import { deleteLocalBranch } from '../../lib/branchOps';
+import { branchDeleteGate, branchMenuDeleteGate } from '../../lib/branchDelete';
+import { protectedPatternFor } from '../../lib/protectedBranches';
 import { runSharedFetch, syncMenuEntries, upstreamStateOf } from '../../lib/gitMenuOps';
 import { messageKeyOf, refreshRepoState } from '../../lib/repoOps';
 import { checkoutToastKey, runSmartCheckout } from '../../lib/checkoutOps';
@@ -32,6 +34,7 @@ export function TitleBar() {
   const setLanguage = useAppStore((state) => state.setLanguage);
   const resetLayout = useAppStore((state) => state.resetLayout);
   const refreshActive = useAppStore((state) => state.refreshActive);
+  const settings = useSettingsStore((state) => state.settings);
   const patchAppearance = useSettingsStore((state) => state.patchAppearance);
   const branchTree = useLogStore((state) => state.branchTree);
   const setLogTab = useLogStore((state) => state.setTab);
@@ -213,6 +216,8 @@ export function TitleBar() {
 
   const branchMenu = () => {
     const local = branchTree?.local ?? [];
+    const isProtected = (name: string) => Boolean(protectedPatternFor(settings, repo.root, name));
+    const deleteGate = branchMenuDeleteGate(local, isProtected);
     const entries: MenuEntry[] = [];
     // Compare needs a real current branch as the dialog's `left` (three-dot runs
     // merge-base(left,right)…right, CompareDialog.tsx:25), so each reason it
@@ -253,9 +258,12 @@ export function TitleBar() {
       item({
         id: 'delete-branch',
         label: t('branch.deleteMenu'),
-        // HEAD (the current branch) is never deletable from the title bar.
-        disabled: local.filter((branch) => !branch.isHead).length === 0,
-        hint: t('branch.deleteCurrentDisabled'),
+        // One gate with BranchPane (DESIGN.md 2.12.6): a menu-level row that
+        // only HEAD could disable would look enabled while its flyout is all
+        // protected branches. The top-level row is danger too.
+        danger: true,
+        disabled: deleteGate.disabled,
+        hint: deleteGate.hintKey ? t(deleteGate.hintKey) : undefined,
         onSelect: () => {
           const anchor = document.getElementById('ag-branch-button') as HTMLElement | null;
           if (!anchor) return;
@@ -263,7 +271,17 @@ export function TitleBar() {
             anchor,
             local
               .filter((branch) => !branch.isHead)
-              .map((branch) => item({ id: `delete-${branch.name}`, label: branch.name, danger: true, onSelect: () => deleteBranch(branch.name) })),
+              .map((branch) => {
+                const gate = branchDeleteGate({ isHead: branch.isHead, protected: isProtected(branch.name) });
+                return item({
+                  id: `delete-${branch.name}`,
+                  label: branch.name,
+                  danger: true,
+                  disabled: gate.disabled,
+                  hint: gate.hintKey ? t(gate.hintKey) : undefined,
+                  onSelect: () => deleteBranch(branch.name),
+                });
+              }),
           );
         },
       }),
@@ -379,21 +397,24 @@ export function TitleBar() {
             className="ag-sync-btn"
             onClick={runFetch}
           >
-            <CloudSyncOutlined /> {t('shell.fetch')}
+            <CloudDownloadOutlined /> {t('shell.fetch')}
           </button>
         </Tooltip>
         <button type="button" className="ag-sync-btn" onClick={() => openDialog({ kind: 'update' })}>
           <SyncOutlined /> {t('shell.update')}
         </button>
-        <button
-          type="button"
-          className="ag-sync-btn is-primary"
-          onClick={() => window.dispatchEvent(new CustomEvent('ag:focus-commit'))}
-        >
-          {t('shell.commit')} <span className="ag-shortcut-hint">Ctrl+K</span>
-        </button>
+        <Tooltip title={t('shell.focusCommitHint')} mouseEnterDelay={0.35}>
+          <button
+            type="button"
+            className="ag-sync-btn"
+            aria-label={t('palette.focusCommit')}
+            onClick={() => window.dispatchEvent(new CustomEvent('ag:focus-commit'))}
+          >
+            {t('palette.focusCommit')} <span className="ag-shortcut-hint">Ctrl+K</span>
+          </button>
+        </Tooltip>
         <button type="button" className="ag-sync-btn" onClick={() => openDialog({ kind: 'push' })}>
-          <CloudDownloadOutlined /> {t('shell.push')}
+          <CloudUploadOutlined /> {t('shell.push')}
         </button>
         <IconButton
           title={t('shell.settings')}

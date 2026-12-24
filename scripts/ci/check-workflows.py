@@ -17,10 +17,13 @@ hand every time a workflow changes):
    as a single scalar only by accident of the leading digit -- an unquoted
    `* * * * *` is a syntax error. Regex on raw text because yaml.safe_load
    erases the quoting we are checking.
-5. `uses:` pins: every action ref must be in KNOWN_ACTIONS below, or carry a
-   same-or-previous-line `# basis:` comment. KNOWN_ACTIONS entries double as
-   the version-drift guard: actions today pin v4/v2 style (mirrored from the
-   pre-existing ci.yml) and this file refuses silent minor-version drift.
+5. `uses:` pins: every third-party action must be pinned to a full 40-hex
+   commit SHA and that exact `owner/repo@sha` ref must be in KNOWN_ACTIONS
+   below (or carry a same-or-previous-line `# basis:` comment). A floating
+   tag such as `@v4` is refused: tags are mutable, so a compromised or
+   re-pointed tag changes the code CI runs without any commit in this repo.
+   KNOWN_ACTIONS doubles as the version-drift guard -- bumping an action to a
+   new SHA without researching it turns the gate red.
 
 Exit 0 clean; exit 1 with one `check-workflows: FAIL ...` line per problem.
 
@@ -40,19 +43,26 @@ import yaml
 # sees the basis next to the pin, and so bumping a version without research
 # turns the CI red).
 KNOWN_ACTIONS = {
-    # Mirrored from the pre-existing ci.yml (checkout/setup-node/rust-cache)
-    # and from the official artifacts tutorial, which shows
-    # actions/upload-artifact@v4 examples (docs.github.com store-and-share-data,
-    # fetched 2026-12-08).
-    "actions/checkout@v4": "pre-existing ci.yml usage",
-    "actions/setup-node@v4": "pre-existing ci.yml usage",
-    "Swatinem/rust-cache@v2": "pre-existing ci.yml usage",
-    "actions/upload-artifact@v4": "official tutorial examples, docs.github.com store-and-share-data",
-    # download-artifact deliberately NOT allowlisted: nightly.yml fetches
-    # cross-run artifacts with the preinstalled gh CLI instead, because the
-    # v4 README's run-id inputs could not be re-verified from this network;
-    # anyone re-adding download-artifact must re-verify and re-add the basis.
+    # Each key is the exact owner/repo@<40-hex commit SHA> written in `uses:`.
+    # The SHA was resolved from the matching GitHub release tag (2026-12-22).
+    "actions/checkout@11d5960a326750d5838078e36cf38b85af677262":
+        "v4.4.0 tag commit; GitHub release v4.4.0",
+    "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020":
+        "v4.4.0 tag commit; GitHub release v4.4.0",
+    "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0":
+        "v2.9.3 tag commit; GitHub release v2.9.3",
+    "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02":
+        "v4.6.2 tag commit; GitHub release v4.6.2",
+    # Added for the release pipeline (D4/D5). Both tag -> commit mappings were read
+    # from the GitHub REST tag API on 2026-12-23; the values are the peeled commit
+    # (annotated tags are dereferenced through the tag object, not the tag SHA).
+    "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093":
+        "v4.3.0 tag commit; GitHub API 2026-12-23",
+    "actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be":
+        "v2.4.0 tag commit; GitHub API 2026-12-23",
 }
+
+SHA_PIN_RE = re.compile(r"^[^/]+/[^/@]+@[0-9a-f]{40}$")
 
 CRON_RE = re.compile(r"""^\s*-\s*cron:\s*(?P<raw>.+?)\s*$""")
 CRON_FIELD_RE = re.compile(r"^(\*|\d+)(-\d+)?(/\d+)?(,(\*|\d+)(-\d+)?(/\d+)?)*$")
@@ -128,8 +138,13 @@ def check_uses(path: str, failures: list[str]) -> None:
             continue
         if "# basis:" in context:
             continue
-        failures.append(f"{path}:{number}: action {ref!r} is not in KNOWN_ACTIONS and "
-                        "carries no '# basis:' comment -- pin style must be justified")
+        if not SHA_PIN_RE.match(ref):
+            failures.append(f"{path}:{number}: action {ref!r} is not pinned to a full "
+                            "40-hex commit SHA (a tag such as @v4 is mutable)")
+        else:
+            failures.append(f"{path}:{number}: action {ref!r} is pinned but not in "
+                            "KNOWN_ACTIONS and carries no '# basis:' comment -- "
+                            "add it with the basis for that SHA")
 
 
 def check_parsed(path: str, root: str, failures: list[str]) -> None:

@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "ecosystem": "rust",
-  "contentHash": "ce831e4ddd86772e0867c19154bca29afc96b9d4f29378aa3c6470dacddb6c01",
+  "contentHash": "2587a292a7479bb3a453d2d755000e8d29052577f01af07ded19862d989fef60",
   "sources": {
     "cargoLock": "3f04d60082cc4fb50bd72676dc1996fce31d9d61b886aaa4d794cc3a1ce0fc2a",
-    "packageLock": "485dec9081146d6122d11e90f382b3ba54340551d21ec313a0aadcdc7a79c8de",
+    "packageLock": "20e15ce5cf7b830f0faf981e586d83a21c00e7ca0fbcc1d56315e0e2b9a4c03e",
     "cargoLockPackages": 642,
     "packageLockIncluded": 85
   },

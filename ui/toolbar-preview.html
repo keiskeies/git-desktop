@@ -1,0 +1,187 @@
+<!doctype html>
+<!--
+  临时预览页（可随时删除）：本轮只用它量 Diff 工具条的分组布局是否在窄宽下溢出。
+  这里不复制业务逻辑：控件结构照 DiffArea.tsx 的 JSX 与 Ui.tsx 的 IconButton 写，
+  文案取真实的 9 个 locale 导出，样式只 import 真实的 tokens.css / app.css。
+  不渲染整页应用（那需要 Tauri 后端），所以页面只摆工具条本身，由 .tmp/tb-probe.mjs 量。
+-->
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <title>ai-git · Diff 工具条预览（临时）</title>
+    <style>
+      body { margin: 0; padding: 16px; background: var(--ag-app-bg); overflow: auto; }
+      .pv-stack { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+      .pv-cell { border: 1px solid var(--ag-chrome-border); background: var(--ag-panel-bg); }
+      .pv-label { font-size: 12px; color: var(--ag-text-secondary); padding: 2px 0; }
+    </style>
+  </head>
+  <body>
+    <div id="pv-root"></div>
+    <script type="module">
+      import '/src/theme/tokens.css';
+      import '/src/styles/app.css';
+      import { diff_en, diff_zh, diff_zhTW, diff_jaJP, diff_koKR, diff_deDE, diff_frFR, diff_esES, diff_ruRU } from '/src/i18n/locales/diff.ts';
+
+      const LOCALES = {
+        'en': { lang: 'en', table: diff_en },
+        'zh-CN': { lang: 'zh-CN', table: diff_zh },
+        'zh-TW': { lang: 'zh-TW', table: diff_zhTW },
+        'ja-JP': { lang: 'ja-JP', table: diff_jaJP },
+        'ko-KR': { lang: 'ko-KR', table: diff_koKR },
+        'de-DE': { lang: 'de-DE', table: diff_deDE },
+        'fr-FR': { lang: 'fr-FR', table: diff_frFR },
+        'es-ES': { lang: 'es-ES', table: diff_esES },
+        'ru-RU': { lang: 'ru-RU', table: diff_ruRU },
+      };
+
+      function pluralKey(lang, table, key, count) {
+        const form = new Intl.PluralRules(lang).select(Number(count));
+        return table[key + "_" + form] !== undefined ? key + "_" + form : table[key + "_other"] !== undefined ? key + "_other" : key;
+      }
+      function makeT(lang, table) {
+        return (key, vars) => {
+          const k0 = key.startsWith("diff.") ? key.slice(5) : key;
+          const full = vars && typeof vars.count === "number" ? pluralKey(lang, table, k0, vars.count) : k0;
+          let text = table[full.startsWith("diff.") ? full.slice(5) : full];
+          if (text === undefined) throw new Error("missing locale key " + full);
+          if (vars) for (const k of Object.keys(vars)) text = text.replaceAll("{{" + k + "}}", String(vars[k]));
+          return text;
+        };
+      }
+
+      // @ant-design/icons 在真实页面里是 1em 的 <span class="anticon">内嵌 svg；这里用同尺寸的
+      // 内联 svg 占位，只影响字形细节，不改变按钮盒尺寸（24px）和 flex 布局。
+      const ICON_PATHS = {
+        up: "M12 20V4M5 11l7-7 7 7", down: "M12 4v16M5 13l7 7 7-7", left: "M19 12H5M11 5l-7 7 7 7", right: "M5 12h14M13 5l7 7-7 7",
+        close: "M6 6l12 12M18 6L6 18", history: "M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 3", edit: "M4 20h4L20 8l-4-4L4 16v4zM14 6l4 4",
+        plusSquare: "M4 4h16v16H4zM12 8v8M8 12h8", checkSquare: "M4 4h16v16H4zM8 12l3 3 5-6", setting: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 12l2 1 1 2 2-1 2 2 1 2h2l1-2 2-2 2 1 1-2 2-1-2-1-1-2-2 1-2-2-1-2h-2l-1 2-2 2-2-1-1 2z",
+        more: "M5 12h.01M12 12h.01M19 12h.01", prose: "M5 6h14M5 12h10M5 18h7",
+      };
+      function icon(path) {
+        return `<span class="anticon" aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg></span>`;
+      }
+      function chevronPair(collapsed) {
+        const arms = collapsed ? ["M2 6.5L8 2 14 6.5", "M2 9.5L8 14 14 9.5"] : ["M2 2L8 6.5 14 2", "M2 14L8 9.5 14 14"];
+        return `<svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${arms.map((d) => `<path d="${d}"/>`).join("")}</svg>`;
+      }
+      // Ui.tsx IconButton 的 DOM：一层 <button class="ag-icon-btn">，active 才带 is-active，
+      // aria-label=title，aria-pressed 只在 active 有定义时输出；disabled 时外面套 .ag-icon-btn-shell。
+      function ib(title, path, opts = {}) {
+        const cls = ["ag-icon-btn", opts.active ? "is-active" : "", opts.cls ? opts.cls : ""].filter(Boolean).join(" ");
+        const attrs = `type="button" class="${cls}" aria-label="${esc(title)}"${opts.active !== undefined ? ` aria-pressed="${opts.active}"` : ""}${opts.disabled ? " disabled" : ""}${opts.shortcut ? ` data-shortcut="${esc(opts.shortcut)}"` : ""} data-title="${esc(title)}"`;
+        const b = `<button ${attrs}>${opts.svg ? opts.svg : icon(path)}</button>`;
+        return opts.disabled ? `<span class="ag-icon-btn-shell">${b}</span>` : b;
+      }
+      function esc(s) { return String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;"); }
+      function tb(cls, onClickAttr, title, text) {
+        return `<button type="button" class="ag-toolbar-text-btn ${cls}" data-menu="${onClickAttr}" title="${esc(title)}">${esc(text)}<span class="anticon ag-caret" aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 9l6 6 6-6"/></svg></span></button>`;
+      }
+
+      const WHITESPACE = [["do_not_ignore", "diff.whitespaceDoNotIgnore"], ["trim_whitespaces", "diff.whitespaceTrim"], ["ignore_whitespaces", "diff.whitespaceIgnore"], ["ignore_whitespaces_and_empty_lines", "diff.whitespaceIgnoreAndEmpty"], ["ignore_formatting", "diff.whitespaceFormatting"]];
+      const HIGHLIGHT = [["lines", "diff.highlightLines"], ["words", "diff.highlightWords"], ["split_changes", "diff.highlightSplit"], ["characters", "diff.highlightCharacters"], ["none", "diff.highlightNone"]];
+
+      // opts: { annotate: boolean, blame: boolean, editActive: boolean, highlight: string, whitespace: string, viewMode: string }
+      function toolbar(t, opts) {
+        const trail = opts.annotate ? `<span class="ag-annotate-trail-slot"><button type="button" class="ag-toolbar-text-btn ag-annotate-step" title="${esc(t("diff.annotateBackTo", { hash: "a1b2c3d4" }))}">← a1b2c3d4</button><button type="button" class="ag-toolbar-text-btn ag-annotate-step" title="${esc(t("diff.annotateForwardTo", { hash: "e5f60718" }))}">e5f60718 →</button></span>` : "";
+        const ws = WHITESPACE.find(([v]) => v === opts.whitespace)[1];
+        const hl = HIGHLIGHT.find(([v]) => v === opts.highlight)[1];
+        return `<div class="ag-diff-toolbar">`
+          + `<div class="ag-diff-toolbar-groups">`
+          + `<div class="ag-diff-toolbar-group ag-diff-toolbar-group-nav">`
+          + ib(t("diff.prevHunk"), ICON_PATHS.up) + ib(t("diff.nextHunk"), ICON_PATHS.down)
+          + `<span class="ag-toolbar-divider"></span>`
+          + ib(t("diff.navBack"), ICON_PATHS.left, { disabled: true, shortcut: "←" }) + ib(t("diff.navForward"), ICON_PATHS.right, { disabled: true, shortcut: "→" })
+          + `</div><span class="ag-toolbar-divider"></span>`
+          + `<div class="ag-diff-toolbar-group ag-diff-toolbar-group-view">`
+          + tb("ag-diff-toolbar-view-mode", "viewMode", t("diff.viewMode"), t(opts.viewMode === "side" ? "diff.sideBySide" : "diff.unified"))
+          + tb("ag-toolbar-view-option ag-diff-toolbar-whitespace", "whitespace", t("diff.whitespace"), t(ws))
+          + tb("ag-toolbar-view-option ag-diff-toolbar-highlight", "highlight", t("diff.highlight"), t(hl))
+          + ib(t("diff.clearHighlight"), ICON_PATHS.close, { cls: "ag-diff-toolbar-clear" })
+          + ib(t("diff.collapseUnchanged"), "", { active: true, cls: "ag-diff-toolbar-collapse", svg: chevronPair(true) })
+          + `</div><span class="ag-toolbar-divider"></span>`
+          + `<div class="ag-diff-toolbar-group ag-diff-toolbar-group-annotate">`
+          + ib(t("diff.annotateBlame"), ICON_PATHS.history, { active: opts.blame, disabled: opts.blameDisabled }) + trail
+          + ib(opts.editTitle || "Edit inline", ICON_PATHS.edit, { active: opts.editActive, disabled: opts.editDisabled })
+          + `</div><span class="ag-toolbar-divider is-strong"></span>`
+          + `<div class="ag-diff-toolbar-group ag-diff-toolbar-group-write">`
+          + ib(t("diff.stageHunks"), ICON_PATHS.plusSquare) + ib(t("diff.stageLines"), ICON_PATHS.checkSquare)
+          + `</div></div>`
+          + ib(t("diff.moreActions"), ICON_PATHS.more) + ib(t("diff.viewOptions"), ICON_PATHS.setting)
+          + `<span class="ag-diff-counter">${esc(opts.included ? t("diff.differenceIncluded", { count: 128, included: 96 }) : t("diff.differenceCount", { count: 128 }))}</span>`
+          + `</div>`;
+      }
+
+      const INLINE = {
+        title: "编辑文件",
+      };
+      // diff.inlineEdit.* 在 inlineEdit 的 locale 模块；这里只影响 aria-label/tooltip 文案，
+      // 预览宽度用不到，写死为真实文案的占位即可（布局取决于按钮盒不是 tooltip）。
+      const INLINE_TITLE = { "en": "Edit inline", "zh-CN": "内联编辑", "zh-TW": "內聯編輯", "ja-JP": "インライン編集", "ko-KR": "인라인 편집", "de-DE": "Inline bearbeiten", "fr-FR": "Modifier en ligne", "es-ES": "Editar en línea", "ru-RU": "Изменить в строке" };
+
+      const params = new URLSearchParams(location.search);
+      const mode = params.get("mode") || "matrix";
+      const root = document.getElementById("pv-root");
+
+      function cell(label, width, html) {
+        return `<div class="pv-cell" data-width="${width}" data-label="${esc(label)}"><div class="pv-label">${esc(label)} · ${width}px</div><div class="pv-holder" style="width:${width}px">${html}</div></div>`;
+      }
+
+      function renderMatrix() {
+        const localeKeys = params.get("locales") ? params.get("locales").split(",") : Object.keys(LOCALES);
+        const widths = params.get("widths") ? params.get("widths").split(",").map(Number) : [1062, 722];
+        const compact = params.get("density") === "compact";
+        if (compact) document.documentElement.dataset.density = "compact";
+        const annotate = params.get("annotate") !== "0";
+        root.innerHTML = `<div class="pv-stack">` + localeKeys.map((k) => {
+          const L = LOCALES[k]; const t = makeT(L.lang, L.table);
+          return widths.map((w) => cell(k, w, toolbar(t, { annotate, blame: true, editTitle: INLINE_TITLE[k], editActive: false, viewMode: "side", whitespace: "ignore_whitespaces_and_empty_lines", highlight: "words", included: true }))).join("");
+        }).join("") + `</div>`;
+        document.body.style.width = "max-content";
+      }
+
+      if (mode === "shot") {
+        // 单张截图：?mode=shot&locale=zh-CN&width=1062&annotate=1&density=dark
+        const k = params.get("locale") || "zh-CN";
+        const w = Number(params.get("width") || 1062);
+        if (params.get("density") === "compact") document.documentElement.dataset.density = "compact";
+        if (params.get("theme") === "light") document.documentElement.dataset.theme = "light";
+        const L = LOCALES[k]; const t = makeT(L.lang, L.table);
+        root.innerHTML = cell(k, w, toolbar(t, { annotate: params.get("annotate") !== "0", blame: true, editTitle: INLINE_TITLE[k], editActive: false, viewMode: params.get("view") || "side", whitespace: "ignore_whitespaces_and_empty_lines", highlight: "words", included: true }));
+        document.body.style.width = "max-content";
+      } else {
+        renderMatrix();
+      }
+      // 探针接口：让 .tmp/tb-scan.mjs 以任意 locale / 宽 / 策略重绘一个工具条。
+      // policy: "full"（不改）| "noopt"（藏三个文本选择器）| "noopt-notrail"（再藏轨迹槽）。
+      window.__pvRender = (opts) => {
+        const k = opts.locale || "zh-CN";
+        document.documentElement.dataset.density = opts.density === "compact" ? "compact" : "";
+        const policy = opts.policy || "full";
+        document.getElementById("pv-policy")?.remove();
+        if (policy !== "full") {
+          const st = document.createElement("style");
+          st.id = "pv-policy";
+          const rules = {
+            "noopt": ".ag-toolbar-view-option,.ag-diff-toolbar-view-mode{display:none!important}",
+            "noopt-notrail": ".ag-toolbar-view-option,.ag-diff-toolbar-view-mode,.ag-annotate-trail-slot{display:none!important}",
+            "hide-vo": ".ag-toolbar-view-option{display:none!important}",
+            "hide-vo-vm": ".ag-toolbar-view-option,.ag-diff-toolbar-view-mode{display:none!important}",
+            "hide-vo-vm-trail": ".ag-toolbar-view-option,.ag-diff-toolbar-view-mode,.ag-annotate-trail-slot{display:none!important}",
+            "hide-trail": ".ag-annotate-trail-slot{display:none!important}",
+            "hide-g3": ".ag-toolbar-view-option,.ag-diff-toolbar-view-mode,.ag-annotate-trail-slot{display:none!important} .ag-diff-toolbar-groups > div:nth-child(5){display:none!important}",
+            "hide-g3-no-col": ".ag-toolbar-view-option,.ag-diff-toolbar-view-mode,.ag-annotate-trail-slot{display:none!important} .ag-diff-toolbar-groups > div:nth-child(5){display:none!important} .ag-diff-toolbar-groups > div:nth-child(4){display:none!important}",
+          };
+          st.textContent = rules[policy] || "";
+          document.head.appendChild(st);
+        }
+        const L = LOCALES[k]; const t = makeT(L.lang, L.table);
+        root.innerHTML = cell(k, opts.width, toolbar(t, { annotate: opts.annotate !== 0, blame: true, editTitle: INLINE_TITLE[k], editActive: false, viewMode: "side", whitespace: "ignore_whitespaces_and_empty_lines", highlight: "words", included: true }));
+        const bar = root.querySelector(".ag-diff-toolbar");
+        const g = root.querySelector(".ag-diff-toolbar-groups");
+        return { barClient: bar.clientWidth, barScroll: bar.scrollWidth, groupsClient: g.clientWidth, groupsScroll: g.scrollWidth, overflow: bar.scrollWidth > bar.clientWidth || g.scrollWidth > g.clientWidth };
+      };
+      window.__pvReady = true;
+    </script>
+  </body>
+</html>

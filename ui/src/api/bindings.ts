@@ -1235,6 +1235,7 @@ export type CommitOptionsDto_Deserialize = {
 	 *  opinion", so the settings page and the panel would both be authoritative.
 	 */
 	sign?: boolean | null,
+	stagedOnly?: string[] | null,
 };
 
 /**  Extra commit options behind the Commit button's ⚙ menu (2.11.2). */
@@ -1258,6 +1259,7 @@ export type CommitOptionsDto_Serialize = {
 	 *  opinion", so the settings page and the panel would both be authoritative.
 	 */
 	sign?: boolean,
+	stagedOnly?: string[],
 };
 
 export type CommitResultDto = {

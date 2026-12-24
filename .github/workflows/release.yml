@@ -1,0 +1,288 @@
+# Release pipeline (D4/D5). The manual counterpart is docs/release.md: secrets and
+# variables, signing modes, the draft-then-verify gate and rollback.
+#
+# Trigger: pushing a tag v<version> builds six targets, signs the updater
+# artifacts and creates a DRAFT GitHub Release carrying latest.json, checksums,
+# the CycloneDX SBOM and build provenance attestations. A human publishes the
+# draft only after docs/manual-smoke-checklist.md groups A and B pass on the
+# candidate artifacts.
+#
+# workflow_dispatch runs the preflight only by default (dry_run: true).
+# Unchecking dry_run rehearses the six builds without creating a Release.
+
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run preflight only (uncheck to also run the six platform builds; never publishes)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  preflight:
+    name: preflight (tag/version, script self-tests, workflow lint)
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: 24
+      - name: Workflow lint
+        run: python3 scripts/ci/check-workflows.py
+      - name: Release script self-tests
+        run: |
+          node scripts/release/resolve-config.mjs --self-test
+          node scripts/release/stage-updater.mjs --self-test
+      - name: Tag name must match src-tauri/tauri.conf.json version
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version)")"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$tag" != "$version" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match src-tauri/tauri.conf.json version ${version}"
+            exit 1
+          fi
+          echo "tag ${GITHUB_REF_NAME} matches version ${version}"
+
+  build:
+    name: bundle (${{ matrix.platform }})
+    needs: preflight
+    if: github.event_name == 'push' || !inputs.dry_run
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    env:
+      WINDOWS_CERT_PRESENT: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x86_64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis,msi
+          - platform: windows-aarch64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            bundles: nsis,msi
+          - platform: macos-aarch64
+            runner: macos-15
+            target: aarch64-apple-darwin
+            bundles: app,dmg
+          - platform: macos-x86_64
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+            bundles: app,dmg
+          - platform: linux-x86_64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: deb,rpm,appimage
+          - platform: linux-aarch64
+            runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            bundles: deb,rpm,appimage
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.target }}
+      - name: Add the Rust target
+        run: rustup target add ${{ matrix.target }}
+      - name: Linux prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm
+      - name: Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: UI dependencies
+        run: npm ci --prefix ui
+      - name: Build UI
+        run: npm run build --prefix ui
+      - name: Import the Windows signing certificate (only when configured)
+        if: runner.os == 'Windows' && env.WINDOWS_CERT_PRESENT == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrEmpty($env:WINDOWS_CERTIFICATE_PASSWORD)) {
+            throw 'WINDOWS_CERTIFICATE is set but WINDOWS_CERTIFICATE_PASSWORD is empty'
+          }
+          $bytes = [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE)
+          $pfx = Join-Path $env:RUNNER_TEMP 'ai-git-release.pfx'
+          [IO.File]::WriteAllBytes($pfx, $bytes)
+          try {
+            $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+            "WINDOWS_CERT_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            Write-Output "Imported the Windows signing certificate into the current-user store."
+          } finally {
+            Remove-Item -Force $pfx -ErrorAction SilentlyContinue
+          }
+      - name: Warn when Windows code signing is not configured
+        if: runner.os == 'Windows' && env.WINDOWS_CERT_PRESENT != 'true'
+        run: echo "::warning::WINDOWS_CERTIFICATE is not set; the Windows installers will be unsigned."
+      - name: Expose macOS signing and notarization credentials (only when set)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          write_env() {
+            local name="$1" value="$2"
+            local marker="__AI_GIT_${name}__"
+            printf '%s<<%s\n%s\n%s\n' "$name" "$marker" "$value" "$marker" >> "$GITHUB_ENV"
+          }
+          if [ -n "${APPLE_CERTIFICATE:-}" ]; then has_cert=1; else has_cert=0; fi
+          if [ -n "${APPLE_CERTIFICATE_PASSWORD:-}" ]; then has_pass=1; else has_pass=0; fi
+          if [ "$has_cert" -ne "$has_pass" ]; then
+            echo '::error::APPLE_CERTIFICATE and APPLE_CERTIFICATE_PASSWORD must both be set, or neither'
+            exit 1
+          fi
+          if [ "$has_cert" -eq 1 ]; then
+            write_env APPLE_CERTIFICATE "$APPLE_CERTIFICATE"
+            write_env APPLE_CERTIFICATE_PASSWORD "$APPLE_CERTIFICATE_PASSWORD"
+          fi
+          if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            if [ "$has_cert" -ne 1 ]; then
+              echo '::error::APPLE_SIGNING_IDENTITY is set without APPLE_CERTIFICATE'
+              exit 1
+            fi
+            write_env APPLE_SIGNING_IDENTITY "$APPLE_SIGNING_IDENTITY"
+          fi
+          notary_fields=0
+          if [ -n "${APPLE_ID:-}" ]; then notary_fields=$((notary_fields + 1)); fi
+          if [ -n "${APPLE_PASSWORD:-}" ]; then notary_fields=$((notary_fields + 1)); fi
+          if [ -n "${APPLE_TEAM_ID:-}" ]; then notary_fields=$((notary_fields + 1)); fi
+          if [ "$notary_fields" -ne 0 ] && [ "$notary_fields" -ne 3 ]; then
+            echo '::error::notarization needs all three of APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID, or none of them'
+            exit 1
+          fi
+          if [ "$notary_fields" -eq 3 ]; then
+            write_env APPLE_ID "$APPLE_ID"
+            write_env APPLE_PASSWORD "$APPLE_PASSWORD"
+            write_env APPLE_TEAM_ID "$APPLE_TEAM_ID"
+          fi
+          echo "macOS signing configured: $has_cert; notarization configured: $notary_fields"
+          if [ "$has_cert" -ne 1 ]; then
+            echo "::warning::APPLE_CERTIFICATE is not set; the macOS bundles will not be code signed."
+          fi
+          if [ "$notary_fields" -eq 0 ]; then
+            echo "::warning::APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID are not set; notarization is skipped."
+          fi
+      - name: Resolve the release Tauri config (updater pubkey and endpoints)
+        env:
+          UPDATER_PUBKEY: ${{ vars.UPDATER_PUBKEY }}
+          UPDATER_ENDPOINTS: ${{ vars.UPDATER_ENDPOINTS }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+          WINDOWS_DIGEST_ALGORITHM: ${{ vars.WINDOWS_DIGEST_ALGORITHM }}
+        run: node scripts/release/resolve-config.mjs --out target/release-tauri.conf.json
+      - name: Build, bundle and sign
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config "${{ github.workspace }}/target/release-tauri.conf.json" --ci
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: bundles-${{ matrix.platform }}
+          path: target/${{ matrix.target }}/release/bundle
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: draft GitHub Release (manifest, checksums, SBOM, provenance)
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          pattern: bundles-*
+          path: downloads
+      - name: Stage updater artifacts and write latest.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version)")"
+          node scripts/release/stage-updater.mjs --dir downloads --out dist --version "$version"
+          node scripts/update-manifest.mjs --dir dist --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}" --version "$version" --out dist/latest.json
+          rm -f dist/latest.audit.json
+      - name: Add the non-updater installers (dmg, deb, rpm) to the release files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -d '' -t extras < <(find downloads -type f \( -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \) -print0 | sort -z)
+          if [ "${#extras[@]}" -eq 0 ]; then
+            echo '::error::no dmg, deb or rpm installer was found in the downloaded bundles'
+            exit 1
+          fi
+          for file in "${extras[@]}"; do
+            name="$(basename "$file")"
+            if [ -e "dist/$name" ]; then
+              echo "::error::two bundle files share the release asset name $name"
+              exit 1
+            fi
+            cp "$file" "dist/$name"
+          done
+          ls -1 dist
+      - name: Generate the CycloneDX SBOM
+        run: node scripts/supply-chain/sbom.mjs --out dist/sbom.cdx.json
+      - name: Write SHA256SUMS.txt for the release files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\n' | LC_ALL=C sort | xargs -r sha256sum > SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be  # v2.4.0
+        with:
+          subject-path: 'dist/*'
+      - name: Create the draft Release with all release files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mapfile -d '' -t assets < <(find dist -maxdepth 1 -type f -print0 | sort -z)
+          flags=(--draft --verify-tag --generate-notes)
+          case "${GITHUB_REF_NAME}" in
+            *-*) flags+=(--prerelease) ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" "${flags[@]}" --title "ai-git ${GITHUB_REF_NAME}"
+          echo "Created a DRAFT release. Run docs/manual-smoke-checklist.md groups A and B on these assets before publishing."

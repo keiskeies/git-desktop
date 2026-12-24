@@ -1,0 +1,15 @@
+ai-git is licensed under either of
+
+  * Apache License, Version 2.0 (see LICENSE-APACHE)
+  * MIT license (see LICENSE-MIT)
+
+at your option. This matches the workspace metadata in Cargo.toml
+(`license = "MIT OR Apache-2.0"`) and the README license sections.
+
+Copyright (c) 2026 ai-git contributors
+
+Third-party components included in ai-git remain under their own licenses.
+See NOTICE for the third-party summary and licence text pointers, and
+docs/license-audit.md for the engineering review and open legal-review items.
+The manifest data under ui/src/data/ lists per-package licence identifiers only;
+it is not a substitute for the licence texts.

@@ -713,7 +713,12 @@ impl Default for DiffSettings {
             show_whitespaces: false,
             show_line_numbers: true,
             show_indent_guides: false,
-            soft_wrap: false,
+            // Q4: soft wrap ships on — a long line is a reading case, not an
+            // exception, and an opt-in hides the feature from the reader who
+            // needs it. An explicit stored `false` still wins because this is
+            // only the fallback for a missing field (`PartialDiffSettings` keeps
+            // `Option<bool>` presence).
+            soft_wrap: true,
             align_changes: true,
             show_breadcrumbs: true,
             collapse_unchanged: true,
@@ -1381,6 +1386,9 @@ mod tests {
         // completely that its first user report was "where is it?". See the
         // field document on `DiffSettings::collapse_unchanged`.
         assert!(settings.diff.collapse_unchanged);
+        // Q4: soft wrap is on by default too — a long line is the ordinary
+        // reading case in a diff, and the menu toggle is how a reader opts out.
+        assert!(settings.diff.soft_wrap);
         assert_eq!(settings.behavior.restore_diff_tabs, 5);
         assert!(settings.behavior.confirm_dangerous_actions);
         // 2.13.3 makes the session continuous, so a first run restores it.
@@ -1417,6 +1425,45 @@ mod tests {
             DoubleClickAction::OpenSource
         );
         assert_eq!(settings.behavior.max_open_repos, DEFAULT_MAX_OPEN_REPOS);
+    }
+
+    /// Q4: soft wrap ships on, and being absent from an existing settings.json
+    /// must mean the new default rather than `false` — serde fills a missing
+    /// field from `DiffSettings::default`. A stored `false` is an explicit
+    /// choice and has to survive both the load and a repository override that
+    /// sets either direction; `PartialDiffSettings.soft_wrap` is `Option<bool>`
+    /// precisely so `false` is distinguishable from "not set".
+    #[test]
+    fn soft_wrap_defaults_on_but_explicit_false_survives() {
+        assert!(Settings::default().diff.soft_wrap);
+        // No diff block at all, and a diff block missing the key: both are a
+        // pre-Q4 document and both have to read as the new default.
+        assert!(Settings::load("{}").unwrap().diff.soft_wrap);
+        assert!(Settings::load(r#"{"diff":{}}"#).unwrap().diff.soft_wrap);
+        let off = Settings::load(r#"{"diff":{"softWrap":false}}"#).unwrap();
+        assert!(
+            !off.diff.soft_wrap,
+            "an explicit false must not be overwritten by the new default"
+        );
+        // Round trip: the written document still carries the explicit false.
+        let reloaded = Settings::load(&off.to_json()).unwrap();
+        assert!(!reloaded.diff.soft_wrap);
+        // Repository override in the opposite direction: Some(false) beats the
+        // global true, and an absent key keeps the global.
+        let mut settings = Settings::default();
+        settings.set_override(
+            "C:/repo",
+            RepositoryOverrides {
+                diff: Some(PartialDiffSettings {
+                    soft_wrap: Some(false),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        );
+        assert!(!settings.effective(Some("C:/repo")).diff.soft_wrap);
+        assert!(settings.effective(Some("C:/other")).diff.soft_wrap);
+        assert!(settings.diff.soft_wrap);
     }
 
     #[test]

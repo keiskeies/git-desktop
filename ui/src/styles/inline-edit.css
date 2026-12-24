@@ -41,13 +41,14 @@
    the content area (--ag-header-h 44 + --ag-diff-tabs-h 40 + --ag-diff-toolbar-h
    40 + --ag-statusbar-h 24 = 148) leaves ~552px for the panel. Its non-scrolling
    rows at that window are bar (~--ag-action-btn-h 32) + hint (~18, the 1.4
-   --ag-leading-ui D233 tightened) + controls (label 11 + --ag-space-1 4 +
+   --ag-leading-ui) + controls (label 11 + --ag-space-1 4 +
    antd Select at the same 32 + note ~17 ≈ 64) + footer (~32) + panel padding
    (2 × --ag-space-2) + five panel gaps (5 × --ag-space-2 = 40) ≈ 202px, so the
-   textarea keeps ~350px — still ~19 whole --ag-diff-row-h lines at the 18px
-   D233 tightened, and ~14 lines even when one notice (~36) and the
-   error strip (~48) also render. The footer can therefore never be pushed
-   off-screen at the minimum window. */
+   textarea keeps ~350px — ~19 whole --ag-diff-row-h lines at the default 13px
+   seed (18.2px), and ~14 lines even when one notice (~36) and the error strip
+   (~48) also render. At the 20px maximum the row is 28px, so ~12 lines fit (~9
+   with both notices). The textarea is the only flexed child and it scrolls, so
+   the footer stays on screen at every seed. */
 
 .ag-inline-edit-bar {
   display: flex;

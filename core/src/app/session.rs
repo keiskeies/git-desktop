@@ -998,6 +998,29 @@ impl RepoSession {
             return Err(commit_error(CommitRequestError::NothingSelected));
         }
         let scope = CommitScope::from_selection(&changes, &selection);
+        // D1: the UI may select only the STAGED row of a path that also has an
+        // unstaged row (`MM a.txt`). `selection_for_paths` is path-shaped and so
+        // picks up both rows; `staged_only` tells the write lane not to re-stage
+        // the work tree for the path, so the commit carries the index content and
+        // the unstaged half survives. Intersected with paths that really are in
+        // this scope and really have a staged row, so a malformed or stale list
+        // cannot change the meaning of the request.
+        let staged_only: Vec<RepoPath> = {
+            let in_scope: BTreeSet<RepoPath> = scope.paths().into_iter().collect();
+            options
+                .staged_only
+                .as_deref()
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(|path| RepoPath::new(path.as_str()).ok())
+                .filter(|path| {
+                    in_scope.contains(path)
+                        && changes
+                            .iter()
+                            .any(|change| change.path == *path && change.stage == Stage::Staged)
+                })
+                .collect()
+        };
         let options_amend: AmendOptions = amend_options.map(Into::into).unwrap_or_default();
         let previous = if amend && options_amend.keep_message {
             self.write.head_message().map_err(api_error)?
@@ -1026,7 +1049,7 @@ impl RepoSession {
             // (2.13.1). The router normally fills this from `git.signCommits`.
             sign: options.sign.unwrap_or(false),
         };
-        let request = CommitRequest::from_scope_with(
+        let mut request = CommitRequest::from_scope_with(
             &scope,
             message,
             amend,
@@ -1035,6 +1058,7 @@ impl RepoSession {
             extras,
         )
         .map_err(commit_error)?;
+        request.staged_only = staged_only;
         let has_head = self.head()?.is_some();
         request
             .validate_against_head(has_head)
@@ -6498,10 +6522,10 @@ impl RepoSession {
             .map_err(api_error)?;
         // Read *after* the write: a replay that stopped on a conflict leaves the sequence
         // parked and is returned as `Ok`, so the only honest source for "is it still live"
-        // is the same flags the conflict banner is about to be built from.
-        let flags = self
-            .read_with_fallback(|read| read.operation_flags())
-            .unwrap_or_default();
+        // is the same flags the conflict banner is about to be built from. A probe failure
+        // must not be coerced to `false` ("not parked") — the caller renders that as a
+        // completed rewrite — so it propagates like every other read in this function.
+        let flags = self.read_with_fallback(|read| read.operation_flags())?;
         Ok(DropChangesDto::new(
             changes,
             flags.rebase_merge || flags.rebase_apply,

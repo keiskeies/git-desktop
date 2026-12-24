@@ -3103,7 +3103,14 @@ impl GitRead for CliGit {
         let output = run(
             &self.git(),
             &self.root,
-            &["config", "--local", "--list", "-z"],
+            // `--includes` expands the repository's own include chain while keeping the
+            // local scope: global and system config are still excluded, and every file in
+            // the chain is read as local config. Without it, a `.git/config` whose only
+            // executable settings live behind `include.path`/`includeIf` would pass the
+            // audit. A missing include target is not an error to git (the include key
+            // itself is flagged in `domain::trust`), while an unreadable, malformed or
+            // cyclic chain exits non-zero and becomes `audit_unavailable` fail-closed.
+            &["config", "--local", CONFIG_INCLUDES_ARG, "--list", "-z"],
             &self.spawn_sink(),
         )?;
         if !output.success {
@@ -10336,6 +10343,76 @@ mod tests {
         assert!(report
             .executable_keys
             .contains(&"remote.--upload-pack=touch mark.url".to_string()));
+    }
+
+    #[test]
+    fn trust_report_follows_local_include_path_chain() {
+        // A repo can move executable settings into another file with include.path;
+        // `--includes` expands the chain so those settings still reach the audit.
+        let fixture = Fixture::new();
+        fixture.write(".git/a.conf", "[include]\n path = b.conf\n");
+        fixture.write(
+            ".git/b.conf",
+            "[core]\n editor = vim\n sshCommand = ssh -oProxyCommand=x\n",
+        );
+        fixture.git(&["config", "--local", "include.path", "a.conf"]);
+        let report = fixture.cli().trust_report().expect("trust report");
+        assert!(report.is_restricted());
+        for key in ["include.path", "core.editor", "core.sshcommand"] {
+            assert!(
+                report.executable_keys.contains(&key.to_string()),
+                "{key} missing from {:?}",
+                report.executable_keys
+            );
+        }
+    }
+
+    #[test]
+    fn trust_report_uses_include_if_only_when_its_condition_matches() {
+        let fixture = Fixture::new();
+        fixture.write(".git/if-match.conf", "[core]\n editor = IFEDITOR\n");
+        fixture.write(".git/if-no-match.conf", "[core]\n pager = NOPAGER\n");
+        let dir = fixture.path().to_string_lossy().replace('\\', "/");
+        fixture.git(&[
+            "config",
+            "--local",
+            &format!("includeIf.gitdir:{dir}/.path"),
+            "if-match.conf",
+        ]);
+        fixture.git(&[
+            "config",
+            "--local",
+            "includeIf.gitdir:C:/definitely-not-here-xyz/.path",
+            "if-no-match.conf",
+        ]);
+        let report = fixture.cli().trust_report().expect("trust report");
+        assert!(report.is_restricted());
+        assert!(report.executable_keys.contains(&"core.editor".to_string()));
+        assert!(!report.executable_keys.contains(&"core.pager".to_string()));
+        assert!(report
+            .executable_keys
+            .iter()
+            .any(|key| { key.starts_with("includeif.gitdir:") && key.ends_with("/.path") }));
+    }
+
+    #[test]
+    fn trust_report_is_restricted_when_an_include_target_is_missing() {
+        // Git accepts a missing include without failing; the include key itself is
+        // what keeps the repository restricted in that case.
+        let fixture = Fixture::new();
+        fixture.git(&["config", "--local", "include.path", "missing.conf"]);
+        let report = fixture.cli().trust_report().expect("trust report");
+        assert!(report.is_restricted());
+        assert!(report.executable_keys.contains(&"include.path".to_string()));
+    }
+
+    #[test]
+    fn trust_report_fails_closed_on_a_cyclic_include() {
+        let fixture = Fixture::new();
+        fixture.write(".git/a.conf", "[include]\n path = b.conf\n");
+        fixture.write(".git/b.conf", "[include]\n path = a.conf\n");
+        fixture.git(&["config", "--local", "include.path", "a.conf"]);
+        assert!(fixture.cli().trust_report().is_err());
     }
 
     #[test]

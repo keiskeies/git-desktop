@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-23",
+  "description": "Accepted supply-chain advisories for task P1-2. Every entry must name an owner, a reason, and an expiry date (YYYY-MM-DD, inclusive). scripts/supply-chain/audit.mjs fails the gate on any advisory that is not listed here, or whose entry is expired. Re-run after every dependency upgrade and remove entries whose advisory is gone.",
+  "entries": [
+    {
+      "id": "RUSTSEC-2025-0140",
+      "ecosystem": "cargo",
+      "package": "gix-date",
+      "version": "0.9.4",
+      "title": "Non-utf8 String can be created with `TimeBuf::as_str`",
+      "severity": "vulnerability",
+      "patched": ">=0.12.0",
+      "owner": "@keiskeies",
+      "reason": "Transitive via the gitoxide/gix stack (gix 0.72 line). Upgrading gix-date alone is blocked by the dated gix major; the gix-series bump is a separate dependency-upgrade change outside P1-2 (lockfile/registry hardening). Not reachable from ai-git input: TimeBuf::as_str is parsing helper code; no direct call from our crates.",
+      "tracking": "Upgrade the gix/gitoxide family together with the P1-2 follow-up dependency PR; drop this entry when gix-date >= 0.12.0 appears in Cargo.lock.",
+      "expires": "2027-03-31"
+    },
+    {
+      "id": "RUSTSEC-2025-0021",
+      "ecosystem": "cargo",
+      "package": "gix-features",
+      "version": "0.38.2",
+      "title": "SHA-1 collision attacks are not detected",
+      "severity": "vulnerability",
+      "patched": ">=0.41.0",
+      "owner": "@keiskeies",
+      "reason": "Transitive via the same gix 0.72 line; the fix ships in gix-features 0.41 which requires a coordinated gix-series upgrade. ai-git uses gix for local repository reads; SHA-1 collision-resistant hashing is not a threat model requirement here (README/SECURITY scope: repository read paths).",
+      "tracking": "Upgrade the gix family in the P1-2 follow-up dependency PR; drop this entry when gix-features >= 0.41.0.",
+      "expires": "2027-03-31"
+    },
+    {
+      "id": "RUSTSEC-2025-0001",
+      "ecosystem": "cargo",
+      "package": "gix-worktree-state",
+      "version": "0.13.0",
+      "title": "gix-worktree-state nonexclusive checkout sets executable files world-writable",
+      "severity": "vulnerability",
+      "patched": ">=0.17.0",
+      "owner": "@keiskeies",
+      "reason": "Transitive via gix 0.72. ai-git performs read-only repository operations through gix; it does not use gix-worktree-state's checkout path for writes (write paths go through the system git lane). The world-writable permission issue is therefore not reachable in current ai-git flows.",
+      "tracking": "Upgrade the gix family in the P1-2 follow-up dependency PR; drop this entry when gix-worktree-state >= 0.17.0.",
+      "expires": "2027-03-31"
+    },
+    {
+      "id": "RUSTSEC-2026-0649",
+      "ecosystem": "cargo",
+      "package": "serde_json",
+      "version": "1.0.154",
+      "title": "Deserializing RawValue from Map skips JSON validation",
+      "severity": "vulnerability",
+      "patched": ">=1.0.157",
+      "owner": "@keiskeies",
+      "reason": "serde_json 1.0.154 is pinned by the current lock; a patch bump is pending the next lockfile refresh (P1-2 deliberately changed only registry hosts, not versions, to keep the license/NOTICE inventory stable). ai-git does not deserialize untrusted JSON into serde_json::value::RawValue from a Map.",
+      "tracking": "Run cargo update -p serde_json (expect >=1.0.157) in the dependency PR, then drop this entry.",
+      "expires": "2027-03-31"
+    },
+    {
+      "id": "RUSTSEC-2026-0650",
+      "ecosystem": "cargo",
+      "package": "serde_json",
+      "version": "1.0.154",
+      "title": "Parsing Value from untrusted input can overflow stack",
+      "severity": "vulnerability",
+      "patched": ">=1.0.157",
+      "owner": "@keiskeies",
+      "reason": "Same pending serde_json patch bump as RUSTSEC-2026-0649; not committed in P1-2 because changing versions would also change the generated license inventory. JSON inputs in ai-git are local config/response payloads, not attacker-controlled recursive documents.",
+      "tracking": "Run cargo update -p serde_json (expect >=1.0.157) in the dependency PR, then drop this entry.",
+      "expires": "2027-03-31"
+    },
+    {
+      "id": "RUSTSEC-2026-0659",
+      "ecosystem": "cargo",
+      "package": "serde_json",
+      "version": "1.0.154",
+      "title": "Deserialization of `bool` in a map key can produce non-UTF-8 error message",
+      "severity": "vulnerability",
+      "patched": ">=1.0.156",
+      "owner": "@keiskeies",
+      "reason": "Same pending serde_json patch bump as the other two serde_json advisories; the affected path is a malformed same-type map key producing an invalid UTF-8 error string, not reachable from ai-git's JSON shapes.",
+      "tracking": "Run cargo update -p serde_json (expect >=1.0.157) in the dependency PR, then drop this entry.",
+      "expires": "2027-03-31"
+    },
+    {
+      "id": "GHSA-6JCC-5G8W-32MX",
+      "ecosystem": "npm",
+      "package": "i18next",
+      "version": "24.2.3",
+      "title": "i18next deepExtend recurses into inherited built-ins, allowing corruption of shared built-in objects (DoS)",
+      "severity": "moderate",
+      "patched": ">=26.3.4 (fix available 27.2.16, semver-major)",
+      "owner": "@keiskeies",
+      "reason": "Direct dependency used only for the renderer's static translation catalog (no untrusted deepExtend calls). The npm audit fix is a semver-major jump 24 -> 27 and needs its own compatibility pass across react-i18next/UI strings; P1-2 is the supply-chain gate only and does not change dependency versions.",
+      "tracking": "Plan the i18next 27 upgrade (breaking-change review + UI build + i18n tests), then drop this entry. Prefer a minor fix >=26.3.4 if one is compatible with our React bindings.",
+      "expires": "2027-03-31"
+    }
+  ]
+}

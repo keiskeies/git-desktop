@@ -109,7 +109,7 @@ interface Harness {
  * store is what seedState itself does — the store, not the dialog, is the
  * component's input).
  */
-async function mountDiff(dto: FileDiffDto, options?: { unified?: boolean }): Promise<Harness> {
+async function mountDiff(dto: FileDiffDto, options?: { unified?: boolean; softWrap?: boolean }): Promise<Harness> {
   await fx.seedState();
   fx.resetInvocations();
   const a = await fx.app();
@@ -117,6 +117,14 @@ async function mountDiff(dto: FileDiffDto, options?: { unified?: boolean }): Pro
   if (options?.unified) {
     a.settingsStore.useSettingsStore.setState((state) => ({
       settings: { ...state.settings, diff: { ...state.settings.diff, viewMode: 'unified' as const } },
+    }));
+  }
+  // Q4 起 softWrap 默认开启，side-by-side 走共享换行网格；管三条只测
+  // nowrap 分栏（.ag-sbs-pane*）的用例显式关掉 wrap，让它们仍覆盖分栏路径。
+  const softWrap = options?.softWrap;
+  if (softWrap !== undefined) {
+    a.settingsStore.useSettingsStore.setState((state) => ({
+      settings: { ...state.settings, diff: { ...state.settings.diff, softWrap } },
     }));
   }
   // snapshot.head arrives as the engine's own shape (a hex string, see
@@ -284,7 +292,7 @@ test('the side-by-side view marks the active hunk with its full aligned row band
   // Default settings are side-by-side; this pins the same jump in the view the
   // product shows out of the box, where the marker rides on rows, not headers.
   const dto = seededDiff(SEEDED_HUNK_COUNT);
-  const h = await mountDiff(dto);
+  const h = await mountDiff(dto, { softWrap: false });
   try {
     // Split mode (DESIGN.md 2.3) renders one row per strip in THREE strips —
     // left pane, band, right pane — so "one row per aligned row" is scoped to a
@@ -369,7 +377,7 @@ test('the left gutter carries one adopt arrow per change block, the empty-sided 
       },
     ],
   };
-  const h = await mountDiff(dto);
+  const h = await mountDiff(dto, { softWrap: false });
   try {
     const dep = await deps();
     // Recomputed, never restated: the same model the component renders from,
@@ -450,7 +458,7 @@ test('the split side-by-side view gives each code pane its own scroll panel', as
   // left pane is the element DiffArea memoizes (`scrollRef`), the outer view is
   // not a scroll box, and the spine is not duplicated: exactly one left pane.
   const dto = seededDiff(SEEDED_HUNK_COUNT);
-  const h = await mountDiff(dto);
+  const h = await mountDiff(dto, { softWrap: false });
   try {
     const panes = h.mounted.container.querySelectorAll('.ag-sbs-pane');
     assert.equal(panes.length, 2, 'exactly two code panes');
@@ -525,6 +533,60 @@ test('the two head badges name each side independently, including a CRLF/LF spli
     assert.equal(right?.getAttribute('title')?.includes('right column'), true,
       'the right badge does not say which side it measures');
   } finally {
+    h.mounted.unmount();
+  }
+});
+
+/**
+ * T7（容器 ≤602px）起工具条把整个导航组（上一处 / 下一处改动、后退 / 前进）
+ * 收起，入口只剩「更多」菜单。这里在完整宽度下打开真实菜单，确认四个入口
+ * 都在、点击真的驱动同一套渲染状态（不需要量布局：隐藏是纯 CSS）。
+ */
+test('the More actions menu keeps the hidden nav entries reachable and active', async () => {
+  const h = await mountDiff(seededDiff(SEEDED_HUNK_COUNT), { unified: true });
+  const dep = await deps();
+  try {
+    h.a.contextMenu.closeMenu();
+    const more = (): HTMLButtonElement => h.mounted.container.querySelector('button[aria-label="' + dep.locale.diff_en.moreActions + '"]') as HTMLButtonElement;
+    assert.ok(more(), 'expected the More actions button');
+
+    // A trail-less repo: both history entries are present and disabled, labelled
+    // like their toolbar twins (no target → plain Back / Forward).
+    await fx.click(more());
+    const back = fx.queryOne('menuitem', { name: dep.locale.diff_en.navBack });
+    const forward = fx.queryOne('menuitem', { name: dep.locale.diff_en.navForward });
+    assert.equal(back.getAttribute('aria-disabled'), 'true', 'Back disabled without a trail');
+    assert.equal(forward.getAttribute('aria-disabled'), 'true', 'Forward disabled without a trail');
+
+    // Next from the untouched state (-1) lands on the first hunk — exactly what
+    // the toolbar button does — and the menu closes after the pick.
+    await fx.click(fx.queryOne('menuitem', { name: dep.locale.diff_en.nextHunk }));
+    assertActiveHunk(h, 0);
+    assert.equal(fx.nativeDocument.querySelector('[role="menu"]'), null, 'the menu closes after a pick');
+
+    // Prev with the first hunk active wraps to the last, same as the toolbar.
+    await fx.click(more());
+    await fx.click(fx.queryOne('menuitem', { name: dep.locale.diff_en.prevHunk }));
+    assertActiveHunk(h, h.expected.hunks.length - 1);
+  } finally {
+    h.a.contextMenu.closeMenu();
+    h.mounted.unmount();
+  }
+});
+
+test('a zero-hunk diff disables the hidden nav entries in the More actions menu too', async () => {
+  const h = await mountDiff(seededDiff(0), { unified: true });
+  const dep = await deps();
+  try {
+    h.a.contextMenu.closeMenu();
+    const more = h.mounted.container.querySelector('button[aria-label="' + dep.locale.diff_en.moreActions + '"]') as HTMLButtonElement;
+    await fx.click(more);
+    assert.equal(fx.queryOne('menuitem', { name: dep.locale.diff_en.prevHunk }).getAttribute('aria-disabled'), 'true');
+    assert.equal(fx.queryOne('menuitem', { name: dep.locale.diff_en.nextHunk }).getAttribute('aria-disabled'), 'true');
+    await fx.click(fx.queryOne('menuitem', { name: dep.locale.diff_en.nextHunk }));
+    assert.equal(h.headers().filter((header) => /is-active-hunk/.test(header.className)).length, 0);
+  } finally {
+    h.a.contextMenu.closeMenu();
     h.mounted.unmount();
   }
 });

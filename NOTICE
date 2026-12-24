@@ -1,0 +1,110 @@
+ai-git
+Copyright (c) 2026 ai-git contributors
+
+This product is available under either of the following licenses, at your option:
+
+  * Apache License, Version 2.0  — see LICENSE-APACHE
+  * MIT License                  — see LICENSE-MIT
+
+The workspace license expression is `MIT OR Apache-2.0` (Cargo.toml, workspace.package).
+
+======================================================================
+THIRD-PARTY COMPONENTS
+======================================================================
+
+ai-git bundles third-party Rust crates and Node.js packages. Each remains
+under its own license. The inventories below are generated from Cargo.lock
+and ui/package-lock.json and are checked by `node scripts/licenses.mjs --check`.
+
+  Inventories: ui/src/data/third-party-rust.json
+               ui/src/data/third-party-node.json
+  Generator:   node scripts/licenses.mjs        (reads Cargo.lock, ui/package-lock.json,
+                                                and the unpacked registry sources)
+  Review:      docs/license-audit.md           (engineering review; not a legal opinion)
+
+Inventory hashes at this commit:
+  rust contentHash 2587a292a7479bb3a453d2d755000e8d29052577f01af07ded19862d989fef60
+  node contentHash f3cf0ad2d8283ed40007d5711ea9a5a0c1b78c5935c86e50d8ba31cfad886898
+  Cargo.lock sha256 3f04d60082cc4fb50bd72676dc1996fce31d9d61b886aaa4d794cc3a1ce0fc2a
+  ui/package-lock.json sha256 20e15ce5cf7b830f0faf981e586d83a21c00e7ca0fbcc1d56315e0e2b9a4c03e
+All 85 Node entries resolve from registry.npmjs.org (the lockfile registry host
+was unified from registry.npmmirror.com; versions, checksums and the dependency
+tree are unchanged). Regenerate with `node scripts/licenses.mjs` whenever a
+lockfile changes; `--check` fails on drift.
+
+Rust: 642 locked packages = 639 third-party + 3 own workspace crates
+(ai-git-app, ai-git-bench, git-core, all MIT OR Apache-2.0).
+Third-party license categories (manifest category field):
+  permissive ............................ 621
+  permissive-with-exception .............   7   (Apache-2.0 WITH LLVM-exception OR ... )
+  file-level-copyleft ....................   6   (MPL-2.0)
+  copyleft-with-linking-exception ........   1   (libgit2-sys, vendored libgit2)
+  copyleft-option ........................   2   (r-efi, MIT OR Apache-2.0 OR LGPL-2.1-or-later)
+  unknown ................................   2   (NOT cleared for release — see below)
+
+Node: 85 packages, all category permissive; 82 ship with the runtime
+(79 MIT, 2 MIT OR Apache-2.0, 1 BSD-3-Clause) and 3 are dev-only
+(@types/prop-types MIT, @types/react MIT, typescript Apache-2.0).
+
+WHAT MUST BE PRESERVED WHEN DISTRIBUTING
+---------------------------------------
+* Permissive licenses (Rust and Node): keep the copyright and permission
+  notices and the license text with distributions. Apache-2.0 also requires
+  the NOTICE content, if any, of the component to be carried, and a copy of
+  the license.
+* MPL-2.0 (6 crates): cssparser 0.38.0, cssparser-macros 0.7.1,
+  dtoa-short 0.3.5, option-ext 0.2.0, selectors 0.41.0, uluru 3.1.0.
+  Keep the license text and notices; the MPL-2.0 text is copied at
+  docs/license-mpl-2.0.txt. Covered source files are file-level copyleft:
+  if you modify them, the modified Covered Software must remain available
+  in source form and the executable-form distribution duties in MPL-2.0
+  sections 3.1-3.3 apply. NOTE: the selectors 0.41.0 package in the local
+  registry has no LICENSE file (manifest licenseFiles: []); its declared
+  license is MPL-2.0. The license text must be supplied before distribution
+  and this is an open review item (docs/license-audit.md).
+* libgit2-sys 0.18.8+1.9.7 (vendored libgit2, GPL-2.0-only with the libgit2
+  linking exception; additionally LGPL-2.1-only and GPL-2.0-only-with-
+  exception files under libgit2/deps/winhttp). The full texts are copied
+  verbatim at:
+    docs/license-libgit2-gpl2-with-exception.txt   (libgit2/COPYING)
+    docs/license-winhttp-gpl-2.0-with-exception.txt (winhttp/COPYING.GPL)
+    docs/license-winhttp-lgpl-2.1.txt              (winhttp/COPYING.LGPL)
+    docs/license-libgit2-sys-LICENSE-APACHE.txt, docs/license-libgit2-sys-LICENSE-MIT.txt
+  libgit2/COPYING embeds libgit2's copyright statement and the notices of its
+  bundled components (e.g. ZLib, ISC, PCRE2, LGPL-2.1 for winhttp, SHA1
+  collision detection, wildmatch, OpenSSL, ntlmclient, llhttp, RSA MD4).
+  They must be shipped unmodified with the binary and source distribution.
+  Whether the libgit2 linking exception covers this
+  application's linking and whether the WinHTTP LGPL-2.1 component is
+  included in the shipped build require legal review — see
+  docs/license-audit.md.
+* Apache-2.0 WITH LLVM-exception (7 crates): linux-raw-sys 0.12.1 and 0.4.15,
+  rustix 0.38.44 and 1.1.6, wasi 0.11.1+wasi-snapshot-preview1,
+  wasip2 1.0.4+wasi-0.2.12, wit-bindgen 0.57.1. Text copied at
+  docs/license-apache-2.0-with-llvm-exception.txt.
+* r-efi 5.3.0 and 6.0.0: MIT OR Apache-2.0 OR LGPL-2.1-or-later. The manifest
+  records an offered choice; which option ai-git relies on has not been
+  stated in a build artifact. Legal confirmation required.
+* UNKNOWN (2 crates): target-lexicon 0.13.5 (declares
+  Apache-2.0 WITH LLVM-exception; text copied at
+  docs/license-apache-2.0-with-llvm-exception.txt) and webpki-root-certs
+  1.0.12 (declares CDLA-Permissive-2.0, text at
+  docs/license-cdla-permissive-2.0.txt). They are `unknown` in the
+  generated manifest because the generator's licence map has no exact
+  entry for those expressions. They are NOT cleared: legal review is
+  pending.
+* The ui/src/components/settings/ThirdPartyNotices.tsx page lists packages
+  and their declared license identifiers and note keys only. It does not
+  display license full text and is not a substitute for shipping the texts
+  and notices with a distribution.
+
+ROOT LICENSE TEXTS
+------------------
+The project's own MIT text is in LICENSE-MIT (Copyright (c) 2026 ai-git
+contributors) and the verbatim Apache License 2.0 text is in LICENSE-APACHE
+(copied from https://www.apache.org/licenses/LICENSE-2.0.txt).
+
+This NOTICE is a summary with pointers; it does not replace the licenses.
+docs/license-audit.md records the source of each count, the open legal
+review items, and known gaps in the automated gate (it byte-compares the
+two manifests only; it does not check that LICENSE or NOTICE exists).

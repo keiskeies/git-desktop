@@ -35,14 +35,21 @@ explains how to build, test and run it.
 
 A JVM-based IDE is convenient for exactly this reason, but it also carries
 startup and memory cost that a native shell does not need. ai-git keeps the
-workflow and puts hard budgets in place from day one, gated in CI:
+workflow and sets hard budgets from day one. Not every number is gated in CI
+the same way, so the table names how each one is checked (DESIGN.md §3):
 
-| Budget | Target |
-| --- | --- |
-| Cold start to interactive | < 300 ms |
-| Idle resident memory | < 150 MB |
-| `git status` on 100k-file repo | < 2 s |
-| Log query on 1M commits | < 100 ms |
+| Budget | Target | How it is checked |
+| --- | --- | --- |
+| Cold start to interactive | < 300 ms | CI proxy `cold-open` (cache-cold engine open + skeleton paint) — not the literal webview TTI |
+| Idle resident memory | < 150 MB | CI measured `rss` — the engine process only; the webview process is excluded |
+| `git status` on 100k-file repo | < 2 s | CI measured `status` (hot cache) |
+| Log query on 1M commits | < 100 ms | CI proxy `log` — a 1000-row page fetch; the 60 fps scroll itself is a manual check |
+
+The remaining DESIGN.md §3 budgets include four webview-only rows that CI
+cannot check and that live in `docs/manual-smoke-checklist.md`: 50 ms click
+feedback, 100 ms theme switch, 60 fps layout drag, 100 ms language switch.
+`bench coverage` prints the measured / proxy / manual classification of all 13
+rows.
 
 ## What you get
 
@@ -60,8 +67,10 @@ workflow and puts hard budgets in place from day one, gated in CI:
 - **A keyboard-first shell.** Multi-repository tabs, the branch menu, the
   Ctrl+Shift+P command palette, the `?` shortcut reference and
   Ctrl+Shift+T to reopen a closed tab.
-- **Git is still Git.** The engine is gix + libgit2 + the system git, and
-  credentials are never written to disk.
+- **Git is still Git.** The engine is gix + libgit2 + the system git.
+  Session-mode credentials live only in this process's memory and are never
+  written to app files or logs; the default Keyring mode hands them to git's
+  credential helper, which may store them in the OS keychain or on disk.
 
 The full feature specification and roadmap are in DESIGN.md §2.
 
@@ -217,8 +226,10 @@ The screenshot is the Appearance tab:
 Settings is a dialog rather than a second application: after you pick a look
 (theme, language, scale, font size, density, contrast) the same tabs cover Git
 behavior, diff options, external tools, update channel, privacy, repository
-overrides and third-party notices. Credentials are never written to disk
-(DESIGN.md §4.10).
+overrides and third-party notices. Credentials trust git's helper, not the
+app's own store: Session mode keeps them in memory only (never in app files or
+logs), while the default Keyring mode delegates to git's credential helper,
+which may persist them in the OS keychain or on disk (DESIGN.md §4.10).
 
 ### Command palette
 
@@ -314,9 +325,11 @@ npm run check-bindings --prefix ui
 npm run build --prefix ui
 ```
 
-The same checks run in the GitHub Actions workflow (`.github/workflows/ci.yml`).
-Procedures that CI cannot observe are documented in `docs/` (DESIGN.md
-decision D37).
+The quality gates above run in the GitHub Actions workflow
+(`.github/workflows/ci.yml`). The performance gates are separate jobs in that
+workflow and in `.github/workflows/bench.yml`; see Performance benchmarks below
+for which DESIGN.md §3 rows they gate and how. Procedures CI cannot observe are
+in `docs/manual-smoke-checklist.md` (DESIGN.md decision D37).
 
 `check-i18n` verifies that every engine message key the Rust crates can emit
 has copy in both `en-US` and `zh-CN` (DESIGN.md decision D28).
@@ -342,16 +355,28 @@ usual culprit: set `CARGO_TARGET_DIR` to a short path on a local volume
 
 ### Performance benchmarks
 
-These are the budgets from the top of this file, measured with the bench crate
-(release build, best of three):
+The budgets from the top of this file are checked by the `bench` crate (release
+build, best of three on the shared `ubuntu-22.04` runner; thresholds are priced
+for that machine class only). Each command prints whether it measures the row or
+is a declared proxy:
 
 ```bash
 cargo build --release -p ai-git-bench
-./target/release/bench status 100000        # < 2s
-./target/release/bench log 1000000          # < 100ms
-./target/release/bench open 100000          # < 300ms
-./target/release/bench incremental 100000   # < 300ms
+./target/release/bench status 100000        # measured: hot 100k-file status < 2s
+./target/release/bench incremental 100000   # measured: engine-side scoped status < 300ms
+./target/release/bench rss                  # measured: engine-process RSS < 150MB (no webview)
+./target/release/bench log 1000000          # PROXY for 60fps scrolling: 1000-row page < 100ms
+./target/release/bench open 100000          # PROXY open-warm (warm engine open), NOT cold-start TTI
+./target/release/bench cold-open 100000     # PROXY cold-start TTI: cache-cold engine open + skeleton paint
+./target/release/bench diff 10000           # PROXY for diff rendering: gix read + Myers compute, no React paint
+./target/release/bench switch 5             # PROXY for repo switch: cache-first engine reopen, no repaint
+./target/release/bench coverage             # all 13 rows: measured / proxy / manual
 ```
+
+`bench coverage` is the authoritative classification (`DESIGN.md` §3). The four
+webview-only rows — click feedback < 50 ms, theme switch < 100 ms, layout drag
+60 fps, language switch < 100 ms — are not measurable in CI and are checked in
+`docs/manual-smoke-checklist.md`.
 
 ## Packaging
 
@@ -361,10 +386,20 @@ npx tauri build                                  # installers per DESIGN.md 4.11
 npx tauri build --no-bundle                      # executable only
 ```
 
-Signing, auto-update and the macOS notarization pipeline are described in
-DESIGN.md 4.11 and are not wired in this repository.
+Release builds use `.github/workflows/release.yml`: pushing a `v<version>` tag
+(matching the version in `src-tauri/tauri.conf.json`) builds six platform
+targets, signs the updater archives, writes `latest.json` and opens a **draft**
+GitHub Release; a manual `workflow_dispatch` run defaults to a preflight only
+(`dry_run: true`). Signing, notarization and the required GitHub variables and
+secrets are documented in [docs/release.md](docs/release.md). The pipeline has
+not been exercised on GitHub's runners yet, and a draft is published only after
+the candidate artifacts pass `docs/manual-smoke-checklist.md` groups A and B.
+Background: DESIGN.md 4.11.
 
 ## License
 
 Licensed under either of Apache License, Version 2.0 or the MIT license, at
 your option (see the workspace metadata in `Cargo.toml`).
+
+Security reports: [docs/SECURITY.md](docs/SECURITY.md). Change history:
+[CHANGELOG.md](CHANGELOG.md).

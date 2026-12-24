@@ -315,7 +315,10 @@ export function buildAntdTheme(
          SM 6, LG 10}, and `--ag-radius` / `--ag-card-radius` in tokens.css are the
          same 8 and 10. Stating SM/LG here would therefore duplicate a derived
          value with a number that stops tracking the seed if the base changes, so
-         only the seed is written. */
+         only the seed is written. The one deliberate departure from the derived
+         LG is the Menu panel: 5.2 / Q1 fix menu radius at 8 (--ag-menu-radius),
+         so components.Menu states borderRadiusLG: 8 below, while Modal etc. keep
+         the derived 10 (--ag-card-radius). */
       borderRadius: 8,
       /* The control heights are owned by `restoreSeedTokens` (see the note there):
          `controlHeight` is a seed and would be dropped from this object anyway, and
@@ -373,21 +376,25 @@ export function buildAntdTheme(
          ConflictEditorDialog.tsx) and through every future menu/picker. The
          metrics mirror the app's own menu CSS, which is what the design points at
          as the reference (`.ag-menu-panel` / `.ag-menu-item` in app.css): panel
-         radius `--ag-menu-radius` 10, row height `--ag-menu-row-h` 30, inline
-         padding `--ag-space-2`, row radius 6px. Two of those need saying here:
+         radius `--ag-menu-radius` 8 (Q1), row height `--ag-menu-row-h` 30, inline
+         padding `--ag-space-2`, row radius 6px. Three of those need saying here:
+          - `borderRadiusLG` 8. AntD derives LG from the radius seed (8 -> 10),
+            which would leave an AntD menu at 10 while the custom menus sit at 8;
+            Q1 picks 8 as the menu radius, so only the Menu panel overrides LG.
+            Modal and the rest keep the derived 10 (--ag-card-radius).
           - `itemHeight` 30. AntD's pitch is `itemHeight + 2 × itemMarginBlock`,
             and the margin defaults to `marginXXS` = 4, which would give a 38px
             pitch; the row's own background carries the hover/selected fill, so
             the vertical margin goes to 0 and the height carries the metric.
-          - `itemBorderRadius` 6, the nested-radius step: a 10px radius
-            (`borderRadiusLG`, the default) on a 30px row reads as a pill and stops
-            echoing the 10px panel it sits inside. 6 is the app's own row radius,
-            and AntD's own radius map puts the step under LG there too.
+          - `itemBorderRadius` 6, the nested-radius step: an 8px panel radius on
+            a 30px row reads fine at 6; 6 is the app's own row radius, and AntD's
+            own radius map puts the step under LG there too.
          `itemMarginInline` stays at AntD's default (`marginXXS`, 4), which is the
          4px inset the panel's own `--ag-space-1` padding already produces. */
       Menu: {
         itemHeight: 30,
         itemBorderRadius: 6,
+        borderRadiusLG: 8,
         itemMarginBlock: 0,
         itemBg: 'transparent',
         subMenuItemBg: 'transparent',
@@ -411,15 +418,6 @@ export function buildAntdTheme(
           : dark
             ? 'rgba(45, 47, 53, 0.78)'
             : 'rgba(233, 235, 240, 0.72)',
-      },
-      /* Reached from the one `<Tabs>` (SettingsDialog, `size="small"`), and later
-         from the diff tab bar (4.8). The small variant takes `cardHeightSM =
-         controlHeight` = 28, which is exactly the toolbar row height the design
-         uses; the only override is the horizontal gutter, where AntD's 32px
-         default is a marketing-site spacing and the app's strip is 12px
-         (`--ag-space-3`). */
-      Tabs: {
-        horizontalItemGutter: 12,
       },
       /* A dialog is a page of work, not a floating chip: it holds forms, lists and
          diffs that are read at length, so it uses the same ground as a panel

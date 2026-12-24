@@ -49,6 +49,13 @@ export interface ChangeTreeNode {
   directory?: boolean;
   /** Ignored listing only: the rule that hid the path. */
   ignore?: IgnoreRuleDto;
+  /**
+   * Display only, never a key: the row's `name` is a whole path (an untracked
+   * file, or a compressed directory chain) that ChangeTree may middle-ellipsize
+   * (design doc §3.14 / §5.7). `name`, `path`, `id` and `key` keep the full
+   * text — search, selection, checkbox labels and tooltips still see it.
+   */
+  pathEllipsis?: boolean;
   section: SectionKind;
 }
 
@@ -75,6 +82,28 @@ export function parseChangeKey(key: string): { stage: Stage; path: string } {
 /** The last `/`-segment of an engine path (the wire always speaks forward slashes). */
 export function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
+}
+
+/**
+ * How many trailing `/`-segments a middle-ellipsized path keeps: the nearest
+ * two directories plus the file name (design doc §3.14, `…/src/components/Foo.tsx`).
+ */
+const PATH_ELLIPSIS_TAIL = 3;
+
+/**
+ * Middle ellipsis for path-shaped row names (design doc §3.14 / §5.7).
+ * A row whose name is a whole path (an untracked file, or a compressed
+ * directory chain) would otherwise lose its file name to the CSS tail
+ * ellipsis in a narrow pane. Keeping the last three segments means the file
+ * name and its nearest directories always survive. A path that already has
+ * no more than three segments is returned verbatim. Display only: `name`,
+ * `path`, `id` and `key` on the node stay untouched for search, selection
+ * and tooltips.
+ */
+export function middleEllipsisPath(path: string): string {
+  const segments = path.split('/').filter(Boolean);
+  if (segments.length <= PATH_ELLIPSIS_TAIL) return path;
+  return `…/${segments.slice(-PATH_ELLIPSIS_TAIL).join('/')}`;
 }
 
 
@@ -186,6 +215,8 @@ function finish(temp: TempNode, parentPath: string, section: SectionKind, compre
   if (compress && !hasFiles && children.length === 1 && children[0].isDir) {
     const only = children[0];
     only.name = temp.name === '' ? only.name : `${temp.name}/${only.name}`;
+    // A merged chain is path-shaped (`a/b/c`): eligible for middle ellipsis.
+    only.pathEllipsis = true;
     return only;
   }
 
@@ -263,6 +294,10 @@ function moduleNodes(changes: ChangeDto[], section: SectionKind, moduleRoots: st
     node.name = rootName;
     node.path = rootName.startsWith('(') ? '' : rootName;
     node.id = `${section}:d:${rootName}`;
+    // The group name replaces the path-shaped name `finish` may have marked;
+    // a module root is a label, not a path to ellipsize (its children keep
+    // their own flags from the compressed-chain branch above).
+    node.pathEllipsis = false;
     nodes.push(node);
   }
   return sortTop(nodes);
@@ -311,6 +346,9 @@ export function buildChangeSections(
               adds: change.additions ?? undefined,
               dels: change.deletions ?? undefined,
               oldPath: change.oldPath ?? undefined,
+              // Untracked rows are flat and show the whole path: eligible for
+              // the middle ellipsis (tracked rows stay basenames).
+              pathEllipsis: true,
               section: kind,
             }))
         : buildNodes(list, mode, moduleRoots, kind);

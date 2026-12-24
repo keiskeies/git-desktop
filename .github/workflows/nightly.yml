@@ -43,8 +43,8 @@ jobs:
       contents: read   # checkout only; explicit so the scope never silently widens
       actions: read    # gh run download with $GH_TOKEN reads other runs' artifacts
     steps:
-      - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       - name: Build bench
         run: cargo build --release -p ai-git-bench
       # Fetch prior nightly trend artifacts. docs.github.com store-and-share-
@@ -85,7 +85,7 @@ jobs:
         # If the bench build itself died there is no JSONL; upload-artifact@v4
         # fails on an empty path -- that failure IS the signal, so no
         # if: guard here.
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: nightly-trend-${{ github.run_id }}
           path: trend-out/*.jsonl
@@ -107,8 +107,8 @@ jobs:
     name: 'slow profile: proptest 2048 cases (8x default)'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       - name: Unit + integration tests, deep proptest
         env:
           PROPTEST_CASES: "2048"   # env override is read by proptest itself (docs.rs Config)
@@ -148,7 +148,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: System prerequisites (from the official v2 CI guide)
         run: |
           sudo apt-get update

@@ -1450,49 +1450,147 @@ export function DiffArea() {
     detachMenuRow(),
   ];
 
+  // 三个视图选择器的条目只写这一份：工具条上直接打开的菜单与「更多」
+  // 里的子菜单读同一组条目（同一 checked / onSelect）。窄宽下被 @container
+  // 收起的只是入口，选项与状态不会和宽屏分叉。
+  const viewModeEntries = (): MenuEntry[] => [
+    item({
+      id: 'side',
+      label: t('diff.sideBySide'),
+      checked: settings.viewMode === 'side',
+      onSelect: () => patchDiff({ viewMode: 'side' }),
+    }),
+    item({
+      id: 'unified',
+      label: t('diff.unified'),
+      checked: settings.viewMode === 'unified',
+      onSelect: () => patchDiff({ viewMode: 'unified' }),
+    }),
+  ];
+
+  const whitespaceEntries = (): MenuEntry[] =>
+    WHITESPACE_OPTIONS.map(([value, key]) =>
+      item({
+        id: value,
+        label: t(key),
+        checked: settings.whitespace === value,
+        onSelect: () => patchDiff({ whitespace: value }),
+      }),
+    );
+
+  const highlightEntries = (): MenuEntry[] =>
+    HIGHLIGHT_OPTIONS.map(({ value, key }) =>
+      item({
+        id: value,
+        label: t(key),
+        checked: settings.highlight === value,
+        onSelect: () => patchDiff({ highlight: value }),
+      }),
+    );
+
   const viewModeMenu = (anchor: HTMLElement) => {
-    openMenuForAnchor(anchor, [
-      item({
-        id: 'side',
-        label: t('diff.sideBySide'),
-        checked: settings.viewMode === 'side',
-        onSelect: () => patchDiff({ viewMode: 'side' }),
-      }),
-      item({
-        id: 'unified',
-        label: t('diff.unified'),
-        checked: settings.viewMode === 'unified',
-        onSelect: () => patchDiff({ viewMode: 'unified' }),
-      }),
-    ]);
+    openMenuForAnchor(anchor, viewModeEntries());
   };
 
   const whitespaceMenu = (anchor: HTMLElement) => {
-    openMenuForAnchor(
-      anchor,
-      WHITESPACE_OPTIONS.map(([value, key]) =>
-        item({
-          id: value,
-          label: t(key),
-          checked: settings.whitespace === value,
-          onSelect: () => patchDiff({ whitespace: value }),
-        }),
-      ),
-    );
+    openMenuForAnchor(anchor, whitespaceEntries());
   };
 
   const highlightMenu = (anchor: HTMLElement) => {
-    openMenuForAnchor(
-      anchor,
-      HIGHLIGHT_OPTIONS.map(({ value, key }) =>
-        item({
-          id: value,
-          label: t(key),
-          checked: settings.highlight === value,
-          onSelect: () => patchDiff({ highlight: value }),
-        }),
-      ),
-    );
+    openMenuForAnchor(anchor, highlightEntries());
+  };
+
+  /** 「更多」：窄宽下被工具条收起的入口仍从这里到达，宽屏也能用。
+   *  - T7（≤602px 容器）整组收起的导航组四个按钮（上一处 / 下一处改动、
+   *    后退 / 前进）也从这里到达，与工具条共用同一个 goToHunk 与
+   *    navBack(repoId) / navForward(repoId)；禁用条件也逐字相同。
+   *  - 三个视图选择器保留完整 checked 状态；
+   *  - blame 与内联编辑（5.4 的「批注与编辑」组在 ≤576px 整组收起时靠这里
+   *    可达，与工具条同一条 setBlameOn / editFileItem 路径，不另写判定）；
+   *  - annotate 步进只在轨迹真的存在时出现，与工具条上的两个按钮走同一个
+   *    applyAnnotateTarget。 */
+  const moreMenu = (anchor: HTMLElement) => {
+    const trailRows: MenuEntry[] =
+      blameOn && annotateTrail && annotateTrail.steps.length > 0
+        ? [
+            separator(),
+            item({
+              id: 'more-annotate-back',
+              label:
+                annotateBackTarget === null
+                  ? t('diff.annotateBackDisabled')
+                  : annotateBackTarget.type === 'origin'
+                    ? t('diff.annotateReturnOrigin')
+                    : t('diff.annotateBackTo', { hash: shortHash(annotateBackTarget.stop.id) }),
+              disabled: annotateBackTarget === null,
+              onSelect: () => applyAnnotateTarget(annotateBackTarget),
+            }),
+            item({
+              id: 'more-annotate-forward',
+              label:
+                annotateForwardTarget?.type === 'step'
+                  ? t('diff.annotateForwardTo', { hash: shortHash(annotateForwardTarget.stop.id) })
+                  : t('diff.annotateForwardDisabled'),
+              disabled: annotateForwardTarget?.type !== 'step',
+              onSelect: () => applyAnnotateTarget(annotateForwardTarget),
+            }),
+          ]
+        : [];
+    const annotateRows: MenuEntry[] = activeTab
+      ? [
+          separator(),
+          item({
+            id: 'more-blame',
+            label: t('diff.annotateBlame'),
+            checked: blameOn,
+            disabled: !tabScope(activeTab).blameable,
+            hint: tabScope(activeTab).blameable ? undefined : t('diff.blameUnsupportedScope'),
+            onSelect: () => setBlameOn((value) => !value),
+          }),
+          editFileItem({
+            translate: t,
+            scope: tabScope(activeTab),
+            state: editMenuState(activeTab),
+          }),
+        ]
+      : [];
+    openMenuForAnchor(anchor, [
+      item({ id: 'more-view-mode', label: t('diff.viewMode'), children: viewModeEntries() }),
+      item({ id: 'more-whitespace', label: t('diff.whitespace'), children: whitespaceEntries() }),
+      item({ id: 'more-highlight', label: t('diff.highlight'), children: highlightEntries() }),
+      ...annotateRows,
+      ...trailRows,
+      separator(),
+      item({
+        id: 'more-prev-hunk',
+        label: t('diff.prevHunk'),
+        disabled: !aligned || aligned.hunks.length === 0,
+        onSelect: () => goToHunk(activeHunk <= 0 ? (aligned?.hunks.length ?? 1) - 1 : activeHunk - 1),
+      }),
+      item({
+        id: 'more-next-hunk',
+        label: t('diff.nextHunk'),
+        disabled: !aligned || aligned.hunks.length === 0,
+        onSelect: () => goToHunk(activeHunk + 1),
+      }),
+      separator(),
+      item({
+        id: 'more-nav-back',
+        label: navBackTarget
+          ? t('diff.navBackTo', { path: navBackTarget.entry.identity.path })
+          : t('diff.navBack'),
+        disabled: !navBackTarget,
+        onSelect: () => navBack(repoId),
+      }),
+      item({
+        id: 'more-nav-forward',
+        label: navForwardTarget
+          ? t('diff.navForwardTo', { path: navForwardTarget.entry.identity.path })
+          : t('diff.navForward'),
+        disabled: !navForwardTarget,
+        onSelect: () => navForward(repoId),
+      }),
+    ]);
   };
 
   const gearMenu = (anchor: HTMLElement) => {
@@ -2342,190 +2440,209 @@ export function DiffArea() {
       {activeTab ? (
         <>
           <div className="ag-diff-toolbar">
-            <IconButton
-              title={t('diff.prevHunk')}
-              icon={<ArrowUpOutlined />}
-              disabled={!aligned || aligned.hunks.length === 0}
-              onClick={() => goToHunk(activeHunk <= 0 ? (aligned?.hunks.length ?? 1) - 1 : activeHunk - 1)}
-            />
-            <IconButton
-              title={t('diff.nextHunk')}
-              icon={<ArrowDownOutlined />}
-              disabled={!aligned || aligned.hunks.length === 0}
-              onClick={() => goToHunk(activeHunk + 1)}
-            />
-            <span className="ag-toolbar-divider" />
-            <IconButton
-              title={navBackTarget ? t('diff.navBackTo', { path: navBackTarget.entry.identity.path }) : t('diff.navBack')}
-              icon={<ArrowLeftOutlined />}
-              shortcut="←"
-              disabled={!navBackTarget}
-              onClick={() => navBack(repoId)}
-            />
-            <IconButton
-              title={navForwardTarget ? t('diff.navForwardTo', { path: navForwardTarget.entry.identity.path }) : t('diff.navForward')}
-              icon={<ArrowRightOutlined />}
-              shortcut="→"
-              disabled={!navForwardTarget}
-              onClick={() => navForward(repoId)}
-            />
-            <button
-              type="button"
-              className="ag-toolbar-text-btn"
-              onClick={(event) => viewModeMenu(event.currentTarget)}
-              title={t('diff.viewMode')}
-            >
-              {settings.viewMode === 'side' ? t('diff.sideBySide') : t('diff.unified')}
-              <DownOutlined className="ag-caret" />
-            </button>
-            <button
-              type="button"
-              className="ag-toolbar-text-btn"
-              onClick={(event) => whitespaceMenu(event.currentTarget)}
-              title={t('diff.whitespace')}
-            >
-              {t(
-                WHITESPACE_OPTIONS.find(([value]) => value === settings.whitespace)?.[1] ??
-                  'diff.whitespaceDoNotIgnore',
-              )}
-              <DownOutlined className="ag-caret" />
-            </button>
-            <button
-              type="button"
-              className="ag-toolbar-text-btn"
-              onClick={(event) => highlightMenu(event.currentTarget)}
-              title={t('diff.highlight')}
-            >
-              {t(HIGHLIGHT_OPTIONS.find((entry) => entry.value === settings.highlight)?.key ?? 'diff.highlightWords')}
-              <DownOutlined className="ag-caret" />
-            </button>
-            <IconButton
-              title={t('diff.clearHighlight')}
-              icon={<CloseOutlined />}
-              disabled={settings.highlight === 'none'}
-              onClick={() => patchDiff({ highlight: 'none' })}
-            />
-            <IconButton
-              title={t('diff.annotateBlame')}
-              icon={<HistoryOutlined />}
-              active={blameOn}
-              disabled={activeTab ? !tabScope(activeTab).blameable : false}
-              onClick={() => setBlameOn((value) => !value)}
-              hint={
-                activeTab && !tabScope(activeTab).blameable
-                  ? t('diff.blameUnsupportedScope')
-                  : blameUnavailable
-                    ? t('diff.blameUnavailable')
-                    : t('diff.annotateBlameHint')
-              }
-            />
-            {/* Annotate step trail (2.11.4): labeled with the REAL short hashes
-                of where the buttons land, so a click is never a guess. They
-                appear only once a step was taken — before that there is
-                nowhere to go back to, and an always-on disabled pair would be
-                decoration. */}
-            {blameOn && annotateTrail && annotateTrail.steps.length > 0 ? (
-              <>
+            {/* 四组按 5.4 的阅读顺序排：导航 → 视图 → 批注与编辑 → 写入。
+                视觉顺序 = DOM 顺序 = Tab 顺序；计数与 ⚙ 留在组外。 */}
+            <div className="ag-diff-toolbar-groups">
+              <div className="ag-diff-toolbar-group ag-diff-toolbar-group-nav">
+                <IconButton
+                  title={t('diff.prevHunk')}
+                  icon={<ArrowUpOutlined />}
+                  disabled={!aligned || aligned.hunks.length === 0}
+                  onClick={() => goToHunk(activeHunk <= 0 ? (aligned?.hunks.length ?? 1) - 1 : activeHunk - 1)}
+                />
+                <IconButton
+                  title={t('diff.nextHunk')}
+                  icon={<ArrowDownOutlined />}
+                  disabled={!aligned || aligned.hunks.length === 0}
+                  onClick={() => goToHunk(activeHunk + 1)}
+                />
+                <span className="ag-toolbar-divider" />
+                <IconButton
+                  title={navBackTarget ? t('diff.navBackTo', { path: navBackTarget.entry.identity.path }) : t('diff.navBack')}
+                  icon={<ArrowLeftOutlined />}
+                  shortcut="←"
+                  disabled={!navBackTarget}
+                  onClick={() => navBack(repoId)}
+                />
+                <IconButton
+                  title={navForwardTarget ? t('diff.navForwardTo', { path: navForwardTarget.entry.identity.path }) : t('diff.navForward')}
+                  icon={<ArrowRightOutlined />}
+                  shortcut="→"
+                  disabled={!navForwardTarget}
+                  onClick={() => navForward(repoId)}
+                />
+              </div>
+              <span className="ag-toolbar-divider" />
+              <div className="ag-diff-toolbar-group ag-diff-toolbar-group-view">
                 <button
                   type="button"
-                  className="ag-toolbar-text-btn ag-annotate-step"
-                  disabled={!annotateBackTarget}
-                  title={
-                    annotateBackTarget === null
-                      ? t('diff.annotateBackDisabled')
-                      : annotateBackTarget.type === 'origin'
-                        ? t('diff.annotateReturnOrigin')
-                        : t('diff.annotateBackTo', { hash: shortHash(annotateBackTarget.stop.id) })
-                  }
-                  onClick={() => applyAnnotateTarget(annotateBackTarget)}
+                  className="ag-toolbar-text-btn ag-diff-toolbar-view-mode"
+                  onClick={(event) => viewModeMenu(event.currentTarget)}
+                  title={t('diff.viewMode')}
                 >
-                  ←{' '}
-                  {annotateBackTarget === null
-                    ? ''
-                    : annotateBackTarget.type === 'origin'
-                      ? annotateTrail.origin.kind === 'commit'
-                        ? shortHash(annotateTrail.origin.commitId)
-                        : t('diff.annotateOriginWorktree')
-                      : shortHash(annotateBackTarget.stop.id)}
+                  {settings.viewMode === 'side' ? t('diff.sideBySide') : t('diff.unified')}
+                  <DownOutlined className="ag-caret" />
                 </button>
                 <button
                   type="button"
-                  className="ag-toolbar-text-btn ag-annotate-step"
-                  disabled={!annotateForwardTarget}
-                  title={
-                    annotateForwardTarget?.type === 'step'
-                      ? t('diff.annotateForwardTo', { hash: shortHash(annotateForwardTarget.stop.id) })
-                      : t('diff.annotateForwardDisabled')
-                  }
-                  onClick={() => applyAnnotateTarget(annotateForwardTarget)}
+                  className="ag-toolbar-text-btn ag-toolbar-view-option ag-diff-toolbar-whitespace"
+                  onClick={(event) => whitespaceMenu(event.currentTarget)}
+                  title={t('diff.whitespace')}
                 >
-                  {annotateForwardTarget?.type === 'step' ? shortHash(annotateForwardTarget.stop.id) : ''} →
+                  {t(
+                    WHITESPACE_OPTIONS.find(([value]) => value === settings.whitespace)?.[1] ??
+                      'diff.whitespaceDoNotIgnore',
+                  )}
+                  <DownOutlined className="ag-caret" />
                 </button>
-              </>
-            ) : null}
-            {/* Row ⑨ (DESIGN.md:109): 在 diff 中内联编辑. Placed beside the blame
-                toggle rather than beside the two stage buttons because it is a viewer
-                *mode*, not a write action — the stage pair writes the index, this one
-                swaps the reading surface for a text surface. The write actions stay
-                grouped and last before ⚙, which is the order the shortcuts dialog
-                prints them in. */}
+                <button
+                  type="button"
+                  className="ag-toolbar-text-btn ag-toolbar-view-option ag-diff-toolbar-highlight"
+                  onClick={(event) => highlightMenu(event.currentTarget)}
+                  title={t('diff.highlight')}
+                >
+                  {t(HIGHLIGHT_OPTIONS.find((entry) => entry.value === settings.highlight)?.key ?? 'diff.highlightWords')}
+                  <DownOutlined className="ag-caret" />
+                </button>
+                <IconButton
+                  className="ag-diff-toolbar-clear"
+                  title={t('diff.clearHighlight')}
+                  icon={<CloseOutlined />}
+                  disabled={settings.highlight === 'none'}
+                  onClick={() => patchDiff({ highlight: 'none' })}
+                />
+                {/* Collapse Unchanged Fragments (DESIGN.md 5.4, D216/D220). The row also
+                    lives in the ⚙ view-options menu, but D216 shipped it ONLY there and
+                    the user could not find it — a mode you are meant to toggle while
+                    reading deserves a visible affordance. It stays 常驻 in the view
+                    group at every width (gapExpandDom.test.tsx pins its presence). */}
+                <IconButton
+                  className="ag-diff-toolbar-collapse"
+                  title={t('diff.collapseUnchanged')}
+                  icon={<ChevronPairIcon collapsed={settings.collapseUnchanged} size={20} />}
+                  active={settings.collapseUnchanged}
+                  onClick={() => patchDiff({ collapseUnchanged: !settings.collapseUnchanged })}
+                />
+              </div>
+              <span className="ag-toolbar-divider" />
+              <div className="ag-diff-toolbar-group ag-diff-toolbar-group-annotate">
+                <IconButton
+                  title={t('diff.annotateBlame')}
+                  icon={<HistoryOutlined />}
+                  active={blameOn}
+                  disabled={activeTab ? !tabScope(activeTab).blameable : false}
+                  onClick={() => setBlameOn((value) => !value)}
+                  hint={
+                    activeTab && !tabScope(activeTab).blameable
+                      ? t('diff.blameUnsupportedScope')
+                      : blameUnavailable
+                        ? t('diff.blameUnavailable')
+                        : t('diff.annotateBlameHint')
+                  }
+                />
+                {/* Annotate step trail (2.11.4): labeled with the REAL short hashes
+                    of where the buttons land, so a click is never a guess. They
+                    appear only once a step was taken — before that there is
+                    nowhere to go back to, and an always-on disabled pair would be
+                    decoration. The slot is an inline-flex BOX in flow; see
+                    .ag-annotate-trail-slot (app.css) for why it never shifts the
+                    write group: it lives inside the groups flex and only the
+                    hidden-overflow tail can give way. */}
+                {blameOn && annotateTrail && annotateTrail.steps.length > 0 ? (
+                  <span className="ag-annotate-trail-slot">
+                    <button
+                      type="button"
+                      className="ag-toolbar-text-btn ag-annotate-step"
+                      disabled={!annotateBackTarget}
+                      title={
+                        annotateBackTarget === null
+                          ? t('diff.annotateBackDisabled')
+                          : annotateBackTarget.type === 'origin'
+                            ? t('diff.annotateReturnOrigin')
+                            : t('diff.annotateBackTo', { hash: shortHash(annotateBackTarget.stop.id) })
+                      }
+                      onClick={() => applyAnnotateTarget(annotateBackTarget)}
+                    >
+                      ←{' '}
+                      {annotateBackTarget === null
+                        ? ''
+                        : annotateBackTarget.type === 'origin'
+                          ? annotateTrail.origin.kind === 'commit'
+                            ? shortHash(annotateTrail.origin.commitId)
+                            : t('diff.annotateOriginWorktree')
+                          : shortHash(annotateBackTarget.stop.id)}
+                    </button>
+                    <button
+                      type="button"
+                      className="ag-toolbar-text-btn ag-annotate-step"
+                      disabled={!annotateForwardTarget}
+                      title={
+                        annotateForwardTarget?.type === 'step'
+                          ? t('diff.annotateForwardTo', { hash: shortHash(annotateForwardTarget.stop.id) })
+                          : t('diff.annotateForwardDisabled')
+                      }
+                      onClick={() => applyAnnotateTarget(annotateForwardTarget)}
+                    >
+                      {annotateForwardTarget?.type === 'step' ? shortHash(annotateForwardTarget.stop.id) : ''} →
+                    </button>
+                  </span>
+                ) : null}
+                {/* Row ⑨ (DESIGN.md:109): 在 diff 中内联编辑. Placed beside the blame
+                    toggle rather than beside the two stage buttons because it is a viewer
+                    *mode*, not a write action — the stage pair writes the index, this one
+                    swaps the reading surface for a text surface. */}
+                <IconButton
+                  title={t('inlineEdit.title')}
+                  icon={<EditOutlined />}
+                  active={editActive}
+                  disabled={!scope.editable}
+                  hint={editHint}
+                  // The shortcut chip only appears while the editor is open: Ctrl+S means
+                  // "save the commit message" everywhere else in this app, so advertising it
+                  // on a closed editor would teach the wrong binding (`saveFileShortcut()`
+                  // reads the actual `SHORTCUTS` row rather than restating 'Ctrl+S').
+                  shortcut={editActive ? (saveFileShortcut() ?? undefined) : undefined}
+                  onClick={() => activeTab && toggleEdit(activeTab)}
+                />
+              </div>
+              <span className="ag-toolbar-divider is-strong" />
+              <div className="ag-diff-toolbar-group ag-diff-toolbar-group-write">
+                <IconButton
+                  title={
+                    scope.direction === null
+                      ? t('diff.stageHunks')
+                      : t(STAGE_DIRECTION_COPY[scope.direction].hunkToolbarKey)
+                  }
+                  icon={<PlusSquareOutlined />}
+                  disabled={!scope.hunkStagable || stagingPlan.hunks.length === 0 || writing || activeEditDirty}
+                  hint={activeEditDirty ? t('inlineEdit.blockStageWhileDirty') : stageHint}
+                  onClick={() => void runHunkWrite()}
+                />
+                <IconButton
+                  title={scope.direction === null ? lineActionLabel(scope, t) : t(STAGE_DIRECTION_COPY[scope.direction].toolbarKey)}
+                  icon={<CheckSquareOutlined />}
+                  disabled={!scope.lineWritable || selectedLines.size === 0 || writing || activeEditDirty}
+                  hint={
+                    activeEditDirty
+                      ? t('inlineEdit.blockStageWhileDirty')
+                      : scope.direction === null
+                        ? undefined
+                        : t(STAGE_DIRECTION_COPY[scope.direction].hintKey)
+                  }
+                  onClick={() => void stageSelectedLines()}
+                />
+              </div>
+            </div>
             <IconButton
-              title={t('inlineEdit.title')}
-              icon={<EditOutlined />}
-              active={editActive}
-              disabled={!scope.editable}
-              hint={editHint}
-              // The shortcut chip only appears while the editor is open: Ctrl+S means
-              // "save the commit message" everywhere else in this app, so advertising it
-              // on a closed editor would teach the wrong binding (`saveFileShortcut()`
-              // reads the actual `SHORTCUTS` row rather than restating 'Ctrl+S').
-              shortcut={editActive ? (saveFileShortcut() ?? undefined) : undefined}
-              onClick={() => activeTab && toggleEdit(activeTab)}
-            />
-            <IconButton
-              title={
-                scope.direction === null
-                  ? t('diff.stageHunks')
-                  : t(STAGE_DIRECTION_COPY[scope.direction].hunkToolbarKey)
-              }
-              icon={<PlusSquareOutlined />}
-              disabled={!scope.hunkStagable || stagingPlan.hunks.length === 0 || writing || activeEditDirty}
-              hint={activeEditDirty ? t('inlineEdit.blockStageWhileDirty') : stageHint}
-              onClick={() => void runHunkWrite()}
-            />
-            <IconButton
-              title={scope.direction === null ? lineActionLabel(scope, t) : t(STAGE_DIRECTION_COPY[scope.direction].toolbarKey)}
-              icon={<CheckSquareOutlined />}
-              disabled={!scope.lineWritable || selectedLines.size === 0 || writing || activeEditDirty}
-              hint={
-                activeEditDirty
-                  ? t('inlineEdit.blockStageWhileDirty')
-                  : scope.direction === null
-                    ? undefined
-                    : t(STAGE_DIRECTION_COPY[scope.direction].hintKey)
-              }
-              onClick={() => void stageSelectedLines()}
-            />
-            {/* Collapse Unchanged Fragments (DESIGN.md 5.4, D216/D220). The row also
-                lives in the ⚙ view-options menu, but D216 shipped it ONLY there and
-                the user could not find it — a mode you are meant to toggle while
-                reading deserves a visible affordance, so the toolbar carries the
-                same toggle with a state-swapped icon. It sits directly before ⚙
-                because it is a viewer mode like the menu rows it mirrors, not a
-                write action, and the stage pair must stay the last writes before ⚙
-                (the order the shortcuts dialog prints). */}
-            <IconButton
-              title={t('diff.collapseUnchanged')}
-              icon={<ChevronPairIcon collapsed={settings.collapseUnchanged} size={20} />}
-              active={settings.collapseUnchanged}
-              onClick={() => patchDiff({ collapseUnchanged: !settings.collapseUnchanged })}
+              title={t('diff.moreActions')}
+              icon={<MoreOutlined />}
+              onClick={(event) => moreMenu(event.currentTarget)}
             />
             <IconButton
               title={t('diff.viewOptions')}
               icon={<SettingOutlined />}
               onClick={(event) => gearMenu(event.currentTarget)}
             />
-            <div className="ag-toolbar-spacer" />
             <span className="ag-diff-counter">
               {scope.includable
                 ? t('diff.differenceIncluded', {

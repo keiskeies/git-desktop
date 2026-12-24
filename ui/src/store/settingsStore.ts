@@ -60,6 +60,26 @@ interface SettingsState {
    * unreadable is not somewhere a dismissal can be written.
    */
   bannerDismissedFor: string | null;
+  /**
+   * The *write* refusal a debounced save answered, kept apart from `error`.
+   *
+   * `error`/`errorContext` belong to the document-read refusal: the banner and the
+   * write guard read that pair to decide whether the file is unreadable. Folding
+   * an autosave failure into it would make the banner accuse the document of being
+   * unreadable (and change `loaded`'s meaning); the dialog still needs to show the
+   * failure and offer a retry, which is what this pair is for.
+   */
+  saveError: string | null;
+  saveErrorContext: string | null;
+  /** Re-send the current document after an autosave failure. */
+  retrySave: () => Promise<boolean>;
+  /**
+   * The settings dialog's 取消: cancel the debounce, restore `baseline` in memory
+   * and in the running appearance, and write it back when a debounced save may
+   * already have reached disk. Never writes while the startup read failed.
+   * Resolves whether the document on disk is the baseline again.
+   */
+  cancelChanges: (baseline: Settings) => Promise<boolean>;
   load: () => Promise<void>;
   /**
    * Re-read the live document and put it back in force (the banner's 重试).
@@ -121,6 +141,38 @@ interface SettingsState {
 
 let saveTimer: number | null = null;
 
+/**
+ * Which *offer* of a document the store is on: bumped by every patch that
+ * schedules a write and by 取消. A write answers the offer it was made for;
+ * when the epoch has moved on, its late answer must not overwrite the state
+ * the newer document owns (its error, or the cleared state after 取消).
+ */
+let saveEpoch = 0;
+
+/**
+ * One writer in flight at a time. `settings_save` is last-write-wins on the
+ * engine side, so two debounced/imediate writes must not race: the earlier
+ * request's answer could arrive after the later one and put its refusal on
+ * a document that has already been saved. The chain keeps the order the user
+ * produced, without changing the guards or the return values of `save()`.
+ */
+let saveChain: Promise<unknown> = Promise.resolve();
+
+type SaveOutcome = { ok: true } | { ok: false; error: unknown };
+
+function writeSettings(settings: Settings): Promise<SaveOutcome> {
+  const run = saveChain.then(async (): Promise<SaveOutcome> => {
+    try {
+      await api.settingsSave(settings);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error };
+    }
+  });
+  saveChain = run;
+  return run;
+}
+
 function languageToApp(language: AppearanceSettings['language']): AppLanguage {
   // `system` and any mode whose catalog half has not shipped resolve through
   // detectLanguage, the same navigator ladder the first run uses — never a
@@ -167,13 +219,26 @@ function applyEffectiveAppearance(settings: Settings, repository: string | null)
 
 function scheduleSave(getState: () => SettingsState): void {
   if (typeof window === 'undefined') return;
+  saveEpoch += 1;
   if (saveTimer !== null) window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
     saveTimer = null;
-    const { loaded } = getState();
+    const { loaded, settings } = getState();
     // Never write defaults over a settings file we failed to read.
     if (!loaded) return;
-    void api.settingsSave(getState().settings).catch(() => undefined);
+    const epoch = saveEpoch;
+    // An autosave failure is shown where the user can act on it instead of being
+    // swallowed: `saveError` (not `error`, which is the document-read refusal the
+    // banner and the write guard own) and the dialog's 重试 button both read it.
+    void writeSettings(settings).then((outcome) => {
+      if (epoch !== saveEpoch) return;
+      if (outcome.ok) {
+        useSettingsStore.setState({ saveError: null, saveErrorContext: null });
+      } else {
+        const refusal = refusalOf(outcome.error);
+        useSettingsStore.setState({ saveError: refusal.error, saveErrorContext: refusal.errorContext });
+      }
+    });
   }, 600);
 }
 
@@ -204,6 +269,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   error: null,
   errorContext: null,
   bannerDismissedFor: null,
+  saveError: null,
+  saveErrorContext: null,
 
   load: async () => {
     set({ loading: true, error: null, errorContext: null });
@@ -217,7 +284,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       // absent, not overridden. Normalize once here so every reader merges on the
       // Rust `if let Some` semantics.
       const normalized = normalizeOverrideNulls(loaded);
-      set({ settings: normalized, loading: false, loaded: true });
+      set({ settings: normalized, loading: false, loaded: true, saveError: null, saveErrorContext: null });
       // Bootstrap resolves its own scope (2.13.3 × 2.13.1): the restored tab is
       // still a path when this first push happens -- the engine has not opened
       // it, so `activeRepositoryRoot()` is null here. Deriving the scope from
@@ -250,7 +317,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       }
       // D238: the same null-is-absent normalization `load` performs.
       const normalized = normalizeOverrideNulls(recovered);
-      set({ settings: normalized, loading: false, loaded: true });
+      set({ settings: normalized, loading: false, loaded: true, saveError: null, saveErrorContext: null });
       // The scoped appearance push `load` performs. It matters more on this path, not
       // less: the window has been wearing the default look because the document was
       // unreadable, and a retry that fixed the engine while leaving the theme and
@@ -376,6 +443,53 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     applyEffectiveAppearance(settings, get().activeRepositoryRoot());
   },
 
+  retrySave: async () => {
+    if (!get().loaded) {
+      if (get().error === null) set({ error: SETTINGS_NOT_LOADED_KEY });
+      return false;
+    }
+    const epoch = saveEpoch;
+    const outcome = await writeSettings(get().settings);
+    if (outcome.ok) {
+      if (epoch === saveEpoch) set({ saveError: null, saveErrorContext: null, loaded: true });
+      return true;
+    }
+    if (epoch === saveEpoch) {
+      const refusal = refusalOf(outcome.error);
+      set({ saveError: refusal.error, saveErrorContext: refusal.errorContext });
+    }
+    return false;
+  },
+
+  cancelChanges: async (baseline) => {
+    // 取消 is a decision about the document, not just about the form: a debounced
+    // write that already fired has put the edited value on disk. Cancel the
+    // pending debounce, restore the baseline the dialog opened with, and write
+    // that baseline back so the file agrees with what the screen went back to.
+    saveEpoch += 1;
+    if (saveTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    set({ settings: baseline, saveError: null, saveErrorContext: null });
+    applyEffectiveAppearance(baseline, get().activeRepositoryRoot());
+    // The startup read failed: the baseline in the dialog is the defaults, and
+    // writing those over a document that could not be read is the one thing the
+    // guard exists to prevent. Roll back memory and the look only.
+    if (!get().loaded) return false;
+    const epoch = saveEpoch;
+    const outcome = await writeSettings(baseline);
+    if (outcome.ok) {
+      if (epoch === saveEpoch) set({ saveError: null, saveErrorContext: null });
+      return true;
+    }
+    if (epoch === saveEpoch) {
+      const refusal = refusalOf(outcome.error);
+      set({ saveError: refusal.error, saveErrorContext: refusal.errorContext });
+    }
+    return false;
+  },
+
   save: async (options) => {
     // The guard, not a warning: `loaded === false` means the document on disk is
     // present but unreadable, and what this would write is defaults. `scheduleSave`
@@ -390,16 +504,15 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       if (get().error === null) set({ error: SETTINGS_NOT_LOADED_KEY });
       return false;
     }
-    set({ saving: true, error: null, errorContext: null });
-    try {
-      await api.settingsSave(get().settings);
+    set({ saving: true, error: null, errorContext: null, saveError: null, saveErrorContext: null });
+    const outcome = await writeSettings(get().settings);
+    if (outcome.ok) {
       set({ saving: false, loaded: true });
       applyEffectiveAppearance(get().settings, get().activeRepositoryRoot());
       return true;
-    } catch (error) {
-      set({ saving: false, ...refusalOf(error) });
-      return false;
     }
+    set({ saving: false, ...refusalOf(outcome.error) });
+    return false;
   },
 
   resetToDefaults: () => {

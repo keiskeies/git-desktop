@@ -921,6 +921,10 @@ test('every colour the HC blocks override is reviewed by the gate above', () => 
     '--ag-accent-fill',
     '--ag-accent-text',
     '--ag-accent-ink',
+    // The warning ink role (tag chips, favourite star, watch / suspended badges) is a
+    // direct alias of the conflict ink step in all four palettes: one hex, one measured
+    // row, two semantic names. Reviewed as an alias, not as a flat colour.
+    '--ag-status-warning-text',
   ]);
   for (const theme of ['light', 'dark'] as Theme[]) {
     for (const [token, decl] of block(HC_SEL(theme))) {
@@ -961,13 +965,26 @@ test('the conflict seed is never painted as ink (D190 role split)', () => {
   // hand-picked hexes. Both were hand-mixed before D190, and a reader who re-picked
   // "a slightly darker amber" for the tag or the watch badge would silently undo the
   // measurement above, because nothing would be measuring their colour any more.
+  // D171 revision: the warning ink role is the semantic name tag chips, the favourite star,
+  // watch and suspended badges read. It stays a direct alias of the conflict ink step in all
+  // four palettes — one hex, one measured row, two names — and the two role aliases point at
+  // it, so a hand-picked amber cannot creep back in at either layer.
+  for (const theme of ['light', 'dark'] as Theme[]) {
+    for (const hc of [false, true]) {
+      assert.equal(
+        rawValue(theme, '--ag-status-warning-text', hc)?.value,
+        'var(--ag-status-conflict-text)',
+        `${theme}${hc ? ' HC' : ''} --ag-status-warning-text is no longer an alias of the ink role`,
+      );
+    }
+  }
   for (const token of ['--ag-ref-tag', '--ag-status-watch']) {
     for (const theme of ['light', 'dark'] as Theme[]) {
       for (const hc of [false, true]) {
         assert.equal(
           rawValue(theme, token, hc)?.value,
-          'var(--ag-status-conflict-text)',
-          `${theme}${hc ? ' HC' : ''} ${token} is no longer an alias of the ink role — it has become a hand-picked colour again`,
+          'var(--ag-status-warning-text)',
+          `${theme}${hc ? ' HC' : ''} ${token} is no longer an alias of the warning ink role — it has become a hand-picked colour again`,
         );
       }
     }

@@ -1750,6 +1750,74 @@ async fn settings_open_log(request_id: request::RequestId) -> Result<String, Api
     .await
 }
 
+/// Writes an export through a sibling temp file and a rename.
+///
+/// `settings_export` is the one path that writes a settings document the app
+/// does not own, and the save dialog may already name an existing file (the OS
+/// dialog is the overwrite confirmation; the dialog does not ask twice). Writing
+/// straight to the destination would truncate it before the new JSON is
+/// complete: a crash or a full disk would leave neither the old export nor a
+/// readable new one. The rename is the same guarantee
+/// [`write_settings_document`] gives the live file.
+///
+/// The temp name is unique per call and does not use `with_extension`: two
+/// exports to the same directory must not share one scratch file, and a target
+/// such as `settings.bak` must not lose its own extension in the scratch name.
+fn write_settings_export(target: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let parent = target
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let file_name = target.file_name().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "export path has no file name",
+        )
+    })?;
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+    let temp = parent.join(format!(
+        "{}.{}.{}.tmp",
+        file_name.to_string_lossy(),
+        std::process::id(),
+        unique.wrapping_add(sequence as u128),
+    ));
+
+    let written = (|| -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&temp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(error);
+    }
+    // On Unix the temp starts at the process umask (normally 0644) rather than
+    // the permissions of the file being replaced; carry them over before the
+    // rename so an export overwriting a private file does not widen it.
+    #[cfg(unix)]
+    {
+        if let Ok(metadata) = std::fs::metadata(target) {
+            let _ = std::fs::set_permissions(&temp, metadata.permissions());
+        }
+    }
+    match std::fs::rename(&temp, target) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = std::fs::remove_file(&temp);
+            Err(error)
+        }
+    }
+}
+
 /// Writes the settings document to a path chosen in the save dialog
 /// (DESIGN.md 2.13.1 支持 "导入/导出/恢复默认"). Receives the settings the dialog
 /// is showing rather than re-reading disk, so the file matches what was on
@@ -1774,7 +1842,7 @@ async fn settings_export(
         // export can be read back, hand-edited or diffed.
         let text = settings.to_json();
         blocking(move || {
-            std::fs::write(&target, text).map_err(|error| {
+            write_settings_export(&target, &text).map_err(|error| {
                 ApiError::new("settings.io", "settings.io").with_context(error.to_string())
             })?;
             Ok(git_core::api::advanced::OkDto::new())
@@ -2152,6 +2220,96 @@ fn main() {
             blocking::drain_lanes_for_quit();
         }
     });
+}
+
+#[cfg(test)]
+mod settings_export_tests {
+    use super::*;
+
+    /// One scratch directory per test: the export helper leaves files next to the
+    /// destination, so two tests in the same folder would see each other's temp
+    /// names when they check for leftovers.
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        // Under the workspace target/ rather than the OS temp directory: in this
+        // repository the test binary's temp directory is not writable, and the
+        // exported JSON belongs next to the other build scratch anyway.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/ai-git-export-tests")
+            .join(format!(
+                "{tag}-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
+            ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)
+            .unwrap_or_else(|error| panic!("scratch dir {}: {error}", dir.display()));
+        dir
+    }
+
+    fn temp_files(dir: &std::path::Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect()
+    }
+
+    #[test]
+    fn export_writes_the_document_and_leaves_no_temp_file() {
+        let dir = scratch("new");
+        let target = dir.join("export.json");
+        write_settings_export(&target, "{\"schemaVersion\":1}").expect("export");
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "{\"schemaVersion\":1}"
+        );
+        assert!(
+            temp_files(&dir).is_empty(),
+            "leftovers: {:?}",
+            temp_files(&dir)
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn export_replaces_an_existing_document_whole() {
+        let dir = scratch("replace");
+        let target = dir.join("export.json");
+        std::fs::write(&target, "old document").unwrap();
+        let new_text = "{\"schemaVersion\":2}";
+        write_settings_export(&target, new_text).expect("export");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), new_text);
+        assert!(
+            temp_files(&dir).is_empty(),
+            "leftovers: {:?}",
+            temp_files(&dir)
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_rename_removes_the_temp_file_and_keeps_the_destination() {
+        let dir = scratch("failed");
+        // A directory cannot be replaced by a file: the rename must fail, the
+        // directory must survive untouched, and the half-written temp must go.
+        let target = dir.join("occupied");
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("keep.txt"), "keep").unwrap();
+        let error = write_settings_export(&target, "new").unwrap_err();
+        assert!(error.kind() != std::io::ErrorKind::NotFound, "{error:?}");
+        assert_eq!(
+            std::fs::read_to_string(target.join("keep.txt")).unwrap(),
+            "keep"
+        );
+        assert!(
+            temp_files(&dir).is_empty(),
+            "leftovers: {:?}",
+            temp_files(&dir)
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 #[cfg(test)]

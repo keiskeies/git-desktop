@@ -1748,6 +1748,7 @@ fn commit_options_sign_off_author_and_hooks() {
                 // `git.signCommits` (off in this fixture): a sign-off trailer is
                 // not a GPG signature and must not imply one (2.13.1).
                 sign: None,
+                ..git_core::api::CommitOptionsDto::default()
             },
         )
         .unwrap();
@@ -1776,6 +1777,7 @@ fn commit_options_sign_off_author_and_hooks() {
                 // "not this time", which must win over any setting and produce an
                 // unsigned commit even though an author override is in play.
                 sign: Some(false),
+                ..git_core::api::CommitOptionsDto::default()
             },
         )
         .unwrap();
@@ -1891,6 +1893,65 @@ fn restricted_repository_requires_trust_for_writes() {
             git_core::api::CommitOptionsDto::default(),
         )
         .unwrap();
+}
+
+#[test]
+fn commit_staged_only_path_keeps_the_unstaged_half_in_the_worktree() {
+    // D1 (上线前功能审计报告): after a staged edit and a further unstaged edit the
+    // same path has two rows (`MM a.txt`). Ticking the STAGED row only must commit
+    // the index content as it stands: the unstaged half must not be folded in by a
+    // re-stage, and must remain in the work tree after `sync_index_paths`.
+    let fixture = Fixture::new();
+    let router = router();
+    let repo_id = open(&router, &fixture);
+
+    fixture.write("a.txt", "staged line\n");
+    fixture.git(&["add", "a.txt"]);
+    fixture.write("a.txt", "staged line\nunstaged line\n");
+    router.refresh(&repo_id).unwrap();
+    let snapshot = router.snapshot(&repo_id).unwrap();
+    let a_rows: Vec<_> = snapshot
+        .changes
+        .iter()
+        .filter(|change| change.path == "a.txt")
+        .collect();
+    assert_eq!(
+        a_rows.len(),
+        2,
+        "precondition: a staged and an unstaged row"
+    );
+
+    router
+        .commit(
+            &repo_id,
+            "staged only",
+            &["a.txt".into()],
+            false,
+            None,
+            git_core::api::CommitOptionsDto {
+                staged_only: Some(vec!["a.txt".into()]),
+                ..git_core::api::CommitOptionsDto::default()
+            },
+        )
+        .unwrap();
+
+    let committed = fixture.git(&["show", "HEAD:a.txt"]);
+    assert_eq!(committed, "staged line\n");
+    assert_eq!(fixture.read("a.txt"), "staged line\nunstaged line\n");
+    assert_eq!(
+        fixture.git(&["status", "--porcelain"]).trim_end(),
+        " M a.txt"
+    );
+    assert_eq!(fixture.git(&["diff", "--cached", "--name-only"]), "");
+    // The snapshot the panel would draw again shows only the unstaged row.
+    let after = router.snapshot(&repo_id).unwrap();
+    let after_rows: Vec<_> = after
+        .changes
+        .iter()
+        .filter(|change| change.path == "a.txt")
+        .collect();
+    assert_eq!(after_rows.len(), 1);
+    assert_eq!(after_rows[0].stage, git_core::api::StageDto::Unstaged);
 }
 
 #[test]

@@ -250,7 +250,7 @@ impl RepoPath {
     /// the engine; still normalizes separators.
     ///
     /// Infallible because its input structurally cannot hold what [`RepoPath::new`]
-    /// refuses. Its 21 production callers fall into three groups, and each group has its
+    /// refuses. Its 22 production callers fall into three groups, and each group has its
     /// own reason:
     ///
     /// * a field read *between* NUL delimiters (`-z`, `--pathspec-file-nul`) or a name
@@ -258,7 +258,10 @@ impl RepoPath {
     ///   containing a NUL cannot be extracted from such a stream, it would be two fields;
     /// * a file name as git reports it (`ls-files`, a diff entry's side, a stash path),
     ///   and no filesystem this app supports can hold NUL in a name — on POSIX it is the
-    ///   string terminator, on Windows an illegal character. The one caller in
+    ///   string terminator, on Windows an illegal character. The status lane's lossy
+    ///   decoder (`status_path_from_bytes`, D2) is here too: when the index holds a
+    ///   non-UTF-8 path, it hands this door the already-replaced U+FFFD text instead of
+    ///   the raw bytes, and the name still came from an index entry, which cannot hold NUL. The one caller in
     ///   `domain::checkout`'s occupancy rule sits here by derivation rather than origin:
     ///   it rebuilds a path's strict ancestors from the components of a `Change::path`,
     ///   and a chain joined with `/` from the components of a NUL-free name cannot
@@ -406,8 +409,8 @@ mod tests {
     ///   suffixed pattern skipped it. The name is matched with identifier boundaries so a
     ///   longer identifier (this test's own name) cannot join the tally.
     #[test]
-    fn from_git_output_production_callers_are_the_counted_twenty_one() {
-        const PRODUCTION_CALLERS: usize = 21;
+    fn from_git_output_production_callers_are_the_counted_twenty_two() {
+        const PRODUCTION_CALLERS: usize = 22;
         const NAME: &str = "from_git_output";
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut found: Vec<String> = Vec::new();

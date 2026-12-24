@@ -31,15 +31,20 @@
 | **把界面调成自己的** | 主题、语言、缩放、字号、密度、对比度，Git 与 Diff 行为，外部工具，以及本仓库覆盖设置，都在设置里。 |
 
 基于 JVM 的 IDE 之所以顺手，正是因为它把这些都准备好了；但它也背着原生壳
-并不需要的启动与内存代价。ai-git 保留工作流，并从第一天起就立下硬性性能预算、
-在 CI 中把关：
+并不需要的启动与内存代价。ai-git 保留工作流，并从第一天起就立下硬性性能预算。
+不是每个数字都由 CI 用同一种方式把关，所以下表写明每项怎么核对（DESIGN.md §3）：
 
-| 预算 | 目标 |
-| --- | --- |
-| 冷启动到可交互 | < 300 ms |
-| 空闲常驻内存 | < 150 MB |
-| 10 万文件仓库的 `git status` | < 2 s |
-| 100 万提交的日志查询 | < 100 ms |
+| 预算 | 目标 | 核对方式 |
+| --- | --- | --- |
+| 冷启动到可交互 | < 300 ms | CI 代理指标 `cold-open`（清缓存后的引擎打开 + 骨架首屏）——不是字面的 webview TTI |
+| 空闲常驻内存 | < 150 MB | CI 实测 `rss`——只测引擎进程，webview 进程不在内 |
+| 10 万文件仓库的 `git status` | < 2 s | CI 实测 `status`（热缓存） |
+| 100 万提交的日志查询 | < 100 ms | CI 代理指标 `log`——一页 1000 条的取数；60fps 滚动本身是手工核对 |
+
+DESIGN.md §3 剩下还有四条 webview-only 的预算，CI 无法核对，只写在
+`docs/manual-smoke-checklist.md` 的手工冒烟清单里：点击反馈 50 ms、主题切换 100 ms、
+布局拖拽 60fps、语言切换 100 ms。`bench coverage` 会打印全部 13 行的
+实测 / 代理 / 手工分类。
 
 ## 能做什么
 
@@ -52,7 +57,9 @@
   以及旁边的贮藏、工作区、子模块和 LFS 页签。
 - **键盘优先的外壳**：多仓库标签页、分支菜单、Ctrl+Shift+P 命令面板、`?`
   快捷键参考，以及 Ctrl+Shift+T 重新打开已关闭的标签。
-- **Git 仍然是 Git**：引擎由 gix + libgit2 + 系统 git 组成，凭据不落盘。
+- **Git 仍然是 Git**：引擎由 gix + libgit2 + 系统 git 组成。Session 模式的凭据只在
+  本进程内存里，不写入应用文件或日志；默认的 Keyring 模式把凭据交给 git 的
+  credential helper，由它决定是否存进系统钥匙串或磁盘。
 
 完整功能规格与路线图见 DESIGN.md §2。
 
@@ -183,7 +190,9 @@ Canvas 绘制，所以上面的 100 万提交预算是一条产品要求，而�
 
 设置是一个对话框而不是第二个应用：挑完外观（主题、语言、缩放、字号、密度、
 对比度），同一排页签里还有 Git 行为、Diff 选项、外部工具、更新通道、隐私、
-本仓库覆盖与第三方声明。凭据永不落盘（DESIGN.md §4.10）。
+本仓库覆盖与第三方声明。凭据信任 git 的 helper，而不是应用自己的存储：Session
+模式只在内存里保留（不写入应用文件或日志），默认的 Keyring 模式交给 git 的
+credential helper，可能存进系统钥匙串或磁盘（DESIGN.md §4.10）。
 
 ### 命令面板
 
@@ -273,8 +282,10 @@ npm run check-bindings --prefix ui
 npm run build --prefix ui
 ```
 
-同样的检查也跑在 GitHub Actions 工作流里（`.github/workflows/ci.yml`）。
-CI 无法观察的把关流程见 `docs/`（DESIGN.md 决策 D37）。
+上面的质量门禁在 GitHub Actions 工作流（`.github/workflows/ci.yml`）里运行。性能门禁是
+同一工作流和 `.github/workflows/bench.yml` 里的独立 job；它们各自用哪种方式核对
+DESIGN.md §3 的哪几行，见下面的性能基准小节。CI 无法观察的步骤写在
+`docs/manual-smoke-checklist.md`（DESIGN.md 决策 D37）。
 
 `check-i18n` 校验 Rust 侧可发出的每个引擎消息键在 `en-US` 与 `zh-CN`
 中都有文案（DESIGN.md 决策 D28）。
@@ -298,15 +309,26 @@ npm run check-bindings --prefix ui
 
 ### 性能基准
 
-这就是文首那几条预算的度量方法（release 构建，三取优）：
+文首那几条预算由 `bench` crate 核对（release 构建，在共享的 `ubuntu-22.04`
+runner 上三取优；阈值只为这类机器定价）。每条命令都会打印它是实测该行，
+还是声明的代理指标：
 
 ```bash
 cargo build --release -p ai-git-bench
-./target/release/bench status 100000        # < 2s
-./target/release/bench log 1000000          # < 100ms
-./target/release/bench open 100000          # < 300ms
-./target/release/bench incremental 100000   # < 300ms
+./target/release/bench status 100000        # 实测：热缓存 10 万文件 status < 2s
+./target/release/bench incremental 100000   # 实测：引擎侧 scoped status < 300ms
+./target/release/bench rss                  # 实测：引擎进程 RSS < 150MB（不含 webview）
+./target/release/bench log 1000000          # 60fps 滚动的代理：1000 条/页取数 < 100ms
+./target/release/bench open 100000          # 代理 open-warm（热引擎打开），不是冷启动 TTI
+./target/release/bench cold-open 100000     # 代理冷启动 TTI：清缓存引擎打开 + 骨架首屏
+./target/release/bench diff 10000           # Diff 渲染的代理：gix 读 + Myers 计算，不含 React 绘制
+./target/release/bench switch 5             # 切换仓库的代理：缓存优先的引擎重开，不含重绘
+./target/release/bench coverage             # 全部 13 行：实测 / 代理 / 手工
 ```
+
+`bench coverage` 是权威分类（`DESIGN.md` §3）。四条 webview-only 的行——点击反馈
+< 50 ms、主题切换 < 100 ms、布局拖拽 60fps、语言切换 < 100 ms——在 CI 里无法
+测，只在 `docs/manual-smoke-checklist.md` 的手工冒烟清单里核对。
 
 ## 打包
 
@@ -316,9 +338,12 @@ npx tauri build                                  # 按 DESIGN.md 4.11 生成安�
 npx tauri build --no-bundle                      # 仅生成可执行文件
 ```
 
-签名、自动更新与 macOS 公证流程见 DESIGN.md 4.11，本仓库尚未接入。
+发布构建走 `.github/workflows/release.yml`：推送 `v<version>` tag（须与 `src-tauri/tauri.conf.json` 的 version 一致）会构建六个平台目标、为 updater 归档签名、生成 `latest.json` 并创建**草稿** GitHub Release；手动 `workflow_dispatch` 默认只跑 preflight（`dry_run: true`）。签名、公证与需要配置的 GitHub variables/secrets 见 [docs/release.md](docs/release.md)。这条流水线还没有在 GitHub runner 上实际跑过，草稿须等候选产物通过 `docs/manual-smoke-checklist.md` 的 A 组与 B 组后才发布。背景见 DESIGN.md 4.11。
 
 ## 许可证
 
 采用 Apache License 2.0 或 MIT 许可证（二选一，见 `Cargo.toml` 的
 workspace 元数据）。
+
+安全报告见 [docs/SECURITY.md](docs/SECURITY.md)，变更记录见
+[CHANGELOG.md](CHANGELOG.md)。

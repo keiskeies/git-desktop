@@ -139,6 +139,12 @@ function buttonTexts(mounted: Mounted): string[] {
   );
 }
 
+/** The title bar's focus-only commit button reads palette.focusCommit, not shell.commit. */
+function focusCommitLabel(a: App, language: 'en-US' | 'zh-CN'): string {
+  const palette = language === 'zh-CN' ? a.locales.palette.palette_zh : a.locales.palette.palette_en;
+  return palette.focusCommit;
+}
+
 function showsCommitLabel(mounted: Mounted, label: string): boolean {
   return buttonTexts(mounted).some((text) => text.includes(label));
 }
@@ -249,9 +255,10 @@ test('re-picking the already-active theme keeps every state slot intact and stil
 test('clicking a language flyout row switches to that locale: html lang attribute, storage, store and re-rendered labels', async () => {
   const { a, mounted } = await seedTitleBar();
   try {
-    const en = a.locales.shell.shell_en;
     const zh = a.locales.shell.shell_zh;
-    assert.equal(showsCommitLabel(mounted, en.commit), true, 'the title bar starts in English');
+    const enFocus = focusCommitLabel(a, 'en-US');
+    const zhFocus = focusCommitLabel(a, 'zh-CN');
+    assert.equal(showsCommitLabel(mounted, enFocus), true, 'the title bar starts in English');
 
     // The language row is a submenu parent now (9 shipped locales do not fit a
     // flat menu): clicking it opens the flyout instead of switching.
@@ -267,8 +274,8 @@ test('clicking a language flyout row switches to that locale: html lang attribut
 
     // The re-render is real, not just stored strings: i18next settles, then
     // both the menu label and an independent visible label come back Chinese.
-    await waitUntil(() => showsCommitLabel(mounted, zh.commit), 'the title bar to re-render in Chinese');
-    assert.equal(showsCommitLabel(mounted, en.commit), false, 'the English label is gone');
+    await waitUntil(() => showsCommitLabel(mounted, zhFocus), 'the title bar to re-render in Chinese');
+    assert.equal(showsCommitLabel(mounted, enFocus), false, 'the English label is gone');
     await openGear(a, mounted);
     const rows = themeRows();
     assert.deepEqual(rows.map((row) => row.name).sort(), [zh.light, zh.dark, zh.system].sort());
@@ -343,13 +350,10 @@ test('switching the language dispatches no command through the IPC bridge', asyn
 test('switching back restores the en-US lang attribute, storage and English labels', async () => {
   const { a, mounted } = await seedTitleBar();
   try {
-    const en = a.locales.shell.shell_en;
-    const zh = a.locales.shell.shell_zh;
-
     await openGear(a, mounted);
     await fx.click(fx.queryOne('menuitem', { name: languageItemName(a, 'en-US') }));
     await fx.click(fx.queryOne('menuitemcheckbox', { name: languageRowName('zh-CN') }));
-    await waitUntil(() => showsCommitLabel(mounted, zh.commit), 'the Chinese re-render');
+    await waitUntil(() => showsCommitLabel(mounted, focusCommitLabel(a, 'zh-CN')), 'the Chinese re-render');
 
     // Round trip through the Chinese-named parent — the label itself is the handle.
     await openGear(a, mounted);
@@ -357,7 +361,7 @@ test('switching back restores the en-US lang attribute, storage and English labe
     // The flyout row names are locale-independent `endonym (code)`, so the
     // English row is found by the same helper under either UI language.
     await fx.click(fx.queryOne('menuitemcheckbox', { name: languageRowName('en-US') }));
-    await waitUntil(() => showsCommitLabel(mounted, en.commit), 'the English re-render');
+    await waitUntil(() => showsCommitLabel(mounted, focusCommitLabel(a, 'en-US')), 'the English re-render');
 
     assert.equal(fx.nativeDocument.documentElement.lang, 'en-US');
     assert.equal(fx.nativeWindow.localStorage.getItem('ai-git.language'), 'en-US');

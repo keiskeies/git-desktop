@@ -47,10 +47,11 @@
  * TARGET KEYS AND FILE NAMES
  * The key is derived from the file name, not from a table of "expected" names,
  * because the artifact name that is published is the name that is downloaded.
- * The arch token is taken from the END of the stem first (the bundler's
- * `<product>_<version>_<arch>…` shape); only if nothing there matches does the
- * whole stem get searched, and a stem that matches two different architectures
- * is a hard error. The arch spellings themselves are the ones Rust's
+ * The whole stem is scanned for whole arch tokens (the bundler's
+ * `<product>_<version>_<arch>…` shape, plus `_<arch>_en-US` for MSI and
+ * `_<arch>-setup` for NSIS); a stem that matches two different architectures
+ * is a hard error. Underscore is not a separator here because `x86_64` is one
+ * token, not `x86` followed by `64`. The arch spellings themselves are the ones Rust's
  * `target_arch` produces (DESIGN.md 4.11 `x86_64` / `aarch64`) plus the deb/rpm
  * convention (`amd64` / `arm64`), which is what the bundler writes into Linux
  * artifact names. What is NOT claimed here is any exact bundler file name: only
@@ -119,6 +120,7 @@ const BUNDLE_BY_EXTENSION = new Map([
  * artifact matrix, so meeting one means the build was wrong, and silently
  * labelling it `x86_64` would ship amd64 code to a machine that cannot run it.
  */
+const ARCH_TOKEN_RE = /(?:^|[^0-9a-z])(amd64|arm64|aarch64|x86_64|x64)(?![0-9a-z])/g;
 const ARCH_BY_TOKEN = new Map([
   ['amd64', 'x86_64'],
   ['arm64', 'aarch64'],
@@ -310,11 +312,8 @@ function bundleOf(fileName) {
  * else in the name is carried through untouched because the name that is
  * published is the name that is downloaded.
  */
-function classify(fileName) {
-  const bundle = bundleOf(fileName);
-  if (bundle === null) throw new ManifestError(`${fileName} is not an updater-installable artifact`);
-  const tokens = bundle.stem.toLowerCase().split(/[^0-9a-z]+/).filter(Boolean);
-  const archTokens = tokens.filter((token) => ARCH_BY_TOKEN.has(token));
+function archOfStem(fileName, stem) {
+  const archTokens = [...stem.toLowerCase().matchAll(ARCH_TOKEN_RE)].map((match) => match[1]);
   const ambiguous = [...new Set(archTokens.map((token) => ARCH_BY_TOKEN.get(token)))];
   if (ambiguous.length === 0) {
     throw new ManifestError(
@@ -325,7 +324,19 @@ function classify(fileName) {
   if (ambiguous.length > 1) {
     throw new ManifestError(`${fileName}: matches more than one architecture (${ambiguous.join(', ')})`);
   }
-  return { os: bundle.os, arch: ambiguous[0], installer: bundle.installer };
+  return ambiguous[0];
+}
+
+function classify(fileName) {
+  const bundle = bundleOf(fileName);
+  if (bundle === null) throw new ManifestError(`${fileName} is not an updater-installable artifact`);
+  // Whole-token scan instead of splitting on punctuation: underscore is part of
+  // Rust's own arch spelling (`x86_64`), so a plain `[^0-9a-z]` split turned
+  // `x86_64` into `x86` + `64` and the `x86_64` key could never match a real
+  // bundle. The boundaries keep `x64` from matching inside a longer word while
+  // still accepting the bundler's `_`, `-` and `.` separators around a token.
+  const arch = archOfStem(fileName, bundle.stem);
+  return { os: bundle.os, arch, installer: bundle.installer };
 }
 
 function signatureFor(artifactPath) {

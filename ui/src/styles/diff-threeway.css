@@ -24,8 +24,12 @@
    keeps the majority of the window: 56vh. That share is the one choice in this
    file, and everything else in it follows by arithmetic at the smallest supported
    window, which DESIGN.md:1255 fixes at 700px tall: 700 × 0.56 = 392px of list,
-   which at the 18px --ag-diff-row-h (D233) is 21 whole code lines — the row cap on
-   `.ag-3way-pre` and `.ag-3way-mid`. The remaining 44% holds what must stay visible
+   and the row token --ag-diff-row-h scales with the reader's font size (tokens.css:
+   max(18px, --ag-font-size × --ag-leading-ui)). At the default 13px seed it is
+   18.2px, so 392px holds 21 whole code lines (392 ÷ 18.2 ≈ 21.5) — the row cap on
+   `.ag-3way-pre` and `.ag-3way-mid`. At the 20px maximum the row is 28px and only
+   14 whole lines fit (392 ÷ 28 = 14): the cap stays 21 rows, the 56vh list then
+   binds and scrolls first. The remaining 44% holds what must stay visible
    beside the list at that window size: antd's 100px modal top offset, the modal
    title, this dialog's toolbar (--ag-toolbar-h), the hint line under it, the
    footer with its chord hint, and antd's own header/footer padding. A share chosen
@@ -197,9 +201,10 @@
   padding: 0 var(--ag-space-1);
   /* The cap, not a height: a region is exactly as tall as its own lines, which is
      what keeps 「what the middle shows」 equal to 「what the write sends」 for a
-     one-line region. The cap is the 21 lines the list fits at the minimum window
-     (see 「Vertical budget」); past that a side scrolls in its own box rather than
-     pushing the neighbouring regions off screen. */
+     one-line region. The cap is the 21 lines the list fits at the smallest window
+     with the default 13px seed (floor(392 ÷ 18.2); see 「Vertical budget」); at a
+     larger seed the list's own 56vh cap binds first. Past either, a side scrolls
+     in its own box rather than pushing the neighbouring regions off screen. */
    max-height: calc(var(--ag-diff-row-h) * 21);
   overflow: auto;
   white-space: pre;

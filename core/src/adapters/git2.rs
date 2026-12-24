@@ -1972,13 +1972,17 @@ impl GitWrite for Git2Repo {
                 Delta::Copied => ChangeKind::Added,
                 _ => continue,
             };
+            // `DiffFile::path()` calls libgit2's byte-to-`Path` conversion, which on
+            // Windows `unwrap()`s UTF-8 and panics on a legacy (e.g. CP936) index
+            // name. Read the raw bytes and publish the documented lossy form
+            // (U+FFFD) the way the gix status lane does; never panic on display.
             let side = match kind {
-                ChangeKind::Deleted => delta.old_file().path(),
-                _ => delta.new_file().path(),
+                ChangeKind::Deleted => delta.old_file().path_bytes(),
+                _ => delta.new_file().path_bytes(),
             };
             let Some(side) = side else { continue };
             let mut change = Change::new(
-                RepoPath::from_git_output(side.to_string_lossy().into_owned()),
+                RepoPath::from_git_output(String::from_utf8_lossy(side).into_owned()),
                 kind,
                 Stage::Staged,
             );
@@ -2007,9 +2011,9 @@ impl GitWrite for Git2Repo {
                 // `find_similar` above is what turns the delete+add pair into this
                 // delta, so `old_file()` is git's own answer for the source path —
                 // the one thing the destination-keyed row cannot recover later.
-                if let Some(old) = delta.old_file().path() {
+                if let Some(old) = delta.old_file().path_bytes() {
                     change = change.with_old_path(RepoPath::from_git_output(
-                        old.to_string_lossy().into_owned(),
+                        String::from_utf8_lossy(old).into_owned(),
                     ));
                 }
             }
@@ -2125,7 +2129,20 @@ impl GitWrite for Git2Repo {
             .collect();
 
         let mut message = request.message.clone();
-        self.stage_request_paths(&mut index, workdir, &paths)?;
+        // D1: a path the caller selected through its STAGED row only is committed
+        // from the index entry exactly as it stands. Re-staging it from the work
+        // tree would fold an unstaged same-path change (`MM a.txt`) into the commit
+        // and, via `sync_index_paths` below, erase that change from status. Every
+        // other selected path — an unstaged or untracked row — is still staged from
+        // the work tree first, exactly as before.
+        let stage_paths: Vec<&RepoPath> = paths
+            .iter()
+            .copied()
+            .filter(|path| !request.staged_only.contains(*path))
+            .collect();
+        if !stage_paths.is_empty() {
+            self.stage_request_paths(&mut index, workdir, &stage_paths)?;
+        }
         if hooks_enabled {
             // pre-commit may rewrite the index (formatters), so persist the
             // staged state first and rebuild the tree from the hook's index.
@@ -5209,8 +5226,11 @@ fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     }
 }
 
+/// Width conversion only: [`Oid`] is always a 20-byte SHA-1, so `from_bytes` cannot
+/// fail for it. A zero fallback here would silently look up the all-zero object
+/// instead of the commit the caller named, so prove the invariant instead.
 fn domain_oid_to_git(oid: Oid) -> git2::Oid {
-    git2::Oid::from_bytes(oid.as_bytes()).unwrap_or(git2::Oid::ZERO_SHA1)
+    git2::Oid::from_bytes(oid.as_bytes()).expect("domain Oid is exactly 20 bytes")
 }
 
 /// Content hash used as the ignore-body staleness token (DESIGN.md gap ④): the
@@ -5314,6 +5334,7 @@ mod tests {
                     .map(|path| RepoPath::new(*path).expect("repo path"))
                     .collect(),
                 removals: Vec::new(),
+                staged_only: Vec::new(),
                 sign_off: false,
                 author_override: None,
                 run_hooks: false,
@@ -5490,6 +5511,55 @@ mod tests {
         assert_eq!(fixture.git(&["show", "HEAD:docs/readme.md"]), "hello");
         assert_eq!(fixture.git(&["status", "--porcelain=v2"]), "");
         assert!(repo.head_message().expect("head message").is_some());
+    }
+
+    /// D1: a file with a staged edit and a further unstaged edit shows two rows
+    /// (`MM a.txt`). Tick the staged row only: the commit must carry the index
+    /// content exactly as staged, the unstaged work-tree change must survive, and
+    /// the index must equal the new tree again (status ` M`, not `M ` or `MM`).
+    #[test]
+    fn commit_of_staged_only_path_uses_the_index_and_keeps_the_unstaged_half() {
+        let fixture = Fixture::new();
+        fixture.write("a.txt", "a\n");
+        fixture.write("b.txt", "b\n");
+        fixture.commit_all("base");
+
+        // Stage the first edit, then edit the work tree again without staging it.
+        fixture.write("a.txt", "a staged\n");
+        fixture.git(&["add", "a.txt"]);
+        fixture.write("a.txt", "a staged\nline five unstaged\n");
+        assert_eq!(
+            fixture.git(&["status", "--porcelain"]).trim(),
+            "MM a.txt",
+            "precondition: the path has a staged and an unstaged change"
+        );
+
+        let mut repo = fixture.repo();
+        let author = signature("Grace Hopper", "grace@example.com", 1_700_000_000);
+        let mut request = fixture.request("staged only", &["a.txt"], false);
+        request.staged_only = vec![RepoPath::new("a.txt").expect("repo path")];
+        repo.commit_paths(&request, &author, &author)
+            .expect("commit");
+
+        // The committed blob is the index blob, not the work-tree file.
+        assert_eq!(fixture.git(&["show", "HEAD:a.txt"]), "a staged");
+        assert_eq!(fixture.git(&["show", ":a.txt"]), "a staged");
+        // The unstaged half was not swallowed: it is still the work-tree content
+        // and git reports it as an unstaged modification only.
+        // run_git trims surrounding whitespace, so use porcelain v2's XY columns
+        // explicitly: `1 .M ... a.txt` = index clean, worktree modified.
+        assert!(
+            fixture
+                .git(&["status", "--porcelain=v2"])
+                .starts_with("1 .M "),
+            "the unstaged change must survive the commit, got {:?}",
+            fixture.git(&["status", "--porcelain=v2"])
+        );
+        assert_eq!(fixture.git(&["diff", "--cached", "--name-only"]), "");
+        assert_eq!(fixture.git(&["diff", "--name-only"]), "a.txt");
+        assert!(std::fs::read_to_string(fixture.path().join("a.txt"))
+            .expect("worktree file")
+            .contains("line five unstaged"));
     }
 
     /// A signing failure must be invisible in the repository. Everything before
