@@ -43,7 +43,7 @@ jobs:
       contents: read   # checkout only; explicit so the scope never silently widens
       actions: read    # gh run download with $GH_TOKEN reads other runs' artifacts
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       - name: Build bench
         run: cargo build --release -p git-desktop-bench
@@ -107,7 +107,7 @@ jobs:
     name: 'slow profile: proptest 2048 cases (8x default)'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       - name: Unit + integration tests, deep proptest
         env:
@@ -148,7 +148,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: System prerequisites (from the official v2 CI guide)
         run: |
           sudo apt-get update
