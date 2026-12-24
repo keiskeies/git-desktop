@@ -18,7 +18,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 gix = { version = "0.66", features = ["status"] }
 gix-status = "0.13"
-git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
+git2 = { version = "0.22", default-features = false, features = ["vendored-libgit2"] }
 notify = "9.0"
 encoding_rs = "0.8"
 regex = "1"
