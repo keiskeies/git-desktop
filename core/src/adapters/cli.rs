@@ -1677,6 +1677,27 @@ impl CliGit {
     }
 }
 
+/// The `git log` argv for one file's history. `rev` is already a resolved
+/// commit tip: the session rejects unknown revisions before either adapter is
+/// called, so this value can never be an option or a range expression. `None`
+/// leaves the original HEAD-scoped argv exactly as it was — no revision
+/// positional is added.
+fn file_history_argv(path: &RepoPath, rev: Option<Oid>, limit: usize) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "log".to_string(),
+        "--follow".to_string(),
+        "--no-color".to_string(),
+        format!("--format={META_FORMAT}%x1e"),
+        format!("--max-count={limit}"),
+    ];
+    if let Some(rev) = rev {
+        args.push(rev.to_hex());
+    }
+    args.push("--".to_string());
+    args.push(format!("{PATHSPEC_LITERAL}{}", path.as_str()));
+    args
+}
+
 impl GitRead for CliGit {
     fn set_trace_sink(&self, sink: TraceSink) {
         self.sink.arm(sink);
@@ -2316,8 +2337,15 @@ impl GitRead for CliGit {
         Ok(parse_blame(&output.text()))
     }
 
-    fn file_history(&self, path: &RepoPath, limit: usize) -> Result<Vec<CommitMeta>, GitError> {
-        if self.head()?.is_none() {
+    fn file_history(
+        &self,
+        path: &RepoPath,
+        rev: Option<Oid>,
+        limit: usize,
+    ) -> Result<Vec<CommitMeta>, GitError> {
+        // With an explicit resolved revision the walk does not depend on HEAD:
+        // an unborn current branch must not hide another branch's valid history.
+        if rev.is_none() && self.head()?.is_none() {
             // `git log` exits 128 on an unborn branch; there is no history.
             return Ok(Vec::new());
         }
@@ -2332,18 +2360,11 @@ impl GitRead for CliGit {
         // The prefix costs nothing in capability (X1: plain and prefixed both returned the
         // same 5-commit rename chain), and a widened history would feed the very next
         // request — "take this version" — a commit that never touched the selected file.
-        let format = format!("--format={META_FORMAT}%x1e");
-        let count = format!("--max-count={limit}");
-        let target = format!("{PATHSPEC_LITERAL}{}", path.as_str());
-        let text = self.run_text(&[
-            "log",
-            "--follow",
-            "--no-color",
-            &format,
-            &count,
-            "--",
-            &target,
-        ])?;
+        // A resolved rev is a positional before `--`, so it selects the walk
+        // tip while the literal path stays only a pathspec.
+        let args = file_history_argv(path, rev, limit);
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let text = self.run_text(&refs)?;
         Ok(parse_records(&text)
             .filter_map(|record| parse_meta(&record))
             .collect())
@@ -11257,7 +11278,7 @@ mod tests {
         let read = fixture.cli();
         let path = RepoPath::new("new.txt").expect("path");
 
-        let history = read.file_history(&path, 10).expect("history");
+        let history = read.file_history(&path, None, 10).expect("history");
         assert_eq!(
             history
                 .iter()
@@ -11266,17 +11287,99 @@ mod tests {
             vec!["edit", "rename", "create"]
         );
         assert_eq!(history[0].id.to_hex(), edit);
-        assert_eq!(read.file_history(&path, 1).expect("limited").len(), 1);
+        assert_eq!(read.file_history(&path, None, 1).expect("limited").len(), 1);
 
         let unborn = Fixture::new();
         assert!(
             unborn
                 .cli()
-                .file_history(&path, 5)
+                .file_history(&path, None, 5)
                 .expect("unborn")
                 .is_empty(),
             "no HEAD means no history"
         );
+    }
+
+    #[test]
+    fn file_history_argv_keeps_original_head_form_and_adds_resolved_rev() {
+        let path = RepoPath::new("a[1].txt").expect("path");
+        let oid = Oid::from_hex("0123456789abcdef0123456789abcdef01234567").expect("oid");
+
+        let scoped = file_history_argv(&path, Some(oid), 10);
+        assert_eq!(scoped[0], "log");
+        assert!(scoped.iter().any(|arg| arg == "--follow"));
+        assert!(scoped.iter().any(|arg| arg == "--no-color"));
+        assert!(scoped.iter().any(|arg| arg == "--max-count=10"));
+        let dash = scoped
+            .iter()
+            .position(|arg| arg == "--")
+            .expect("pathspec separator");
+        assert_eq!(
+            scoped[dash - 1],
+            oid.to_hex(),
+            "resolved rev is a positional before --"
+        );
+        assert_eq!(scoped[dash + 1], ":(literal)a[1].txt");
+
+        let original = file_history_argv(&path, None, 10);
+        let expected: Vec<String> = vec![
+            "log".to_string(),
+            "--follow".to_string(),
+            "--no-color".to_string(),
+            format!("--format={META_FORMAT}%x1e"),
+            "--max-count=10".to_string(),
+            "--".to_string(),
+            ":(literal)a[1].txt".to_string(),
+        ];
+        assert_eq!(
+            original, expected,
+            "None keeps the original argv byte for byte"
+        );
+    }
+
+    #[test]
+    fn file_history_rev_limits_the_walk_to_that_branch() {
+        let fixture = Fixture::new();
+        fixture.write("a.txt", "base\n");
+        let base = fixture.commit_all("base");
+        fixture.git(&["checkout", "-q", "-b", "feature"]);
+        fixture.write("a.txt", "feature\n");
+        let feature = fixture.commit_all("feature edit");
+        fixture.git(&["checkout", "-q", "main"]);
+        fixture.write("a.txt", "main\n");
+        let main = fixture.commit_all("main edit");
+        let read = fixture.cli();
+        let path = RepoPath::new("a.txt").expect("path");
+
+        let feature_rev = read.rev_parse("refs/heads/feature").expect("rev parse");
+        assert_eq!(feature_rev.expect("feature resolves").to_hex(), feature);
+        let scoped = read
+            .file_history(&path, feature_rev, 10)
+            .expect("scoped history");
+        assert_eq!(
+            scoped
+                .iter()
+                .map(|commit| commit.id.to_hex())
+                .collect::<Vec<_>>(),
+            vec![feature.clone(), base.clone()],
+            "feature history must not include a commit only on main"
+        );
+        assert_eq!(
+            read.file_history(&path, None, 10).expect("head history")[0]
+                .id
+                .to_hex(),
+            main
+        );
+        assert_eq!(
+            read.file_history(&path, feature_rev, 1)
+                .expect("limited scoped")
+                .len(),
+            1
+        );
+        assert!(read
+            .rev_parse("refs/heads/no-such-branch")
+            .expect("rev parse")
+            .is_none());
     }
 
     #[test]

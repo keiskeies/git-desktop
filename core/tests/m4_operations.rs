@@ -1200,7 +1200,9 @@ fn blame_file_history_reflog_and_patch_apply() {
     assert_eq!(blame.lines[1].summary, "edit line2");
     assert!(blame.lines[3].summary.starts_with("append"));
 
-    let history = router.file_history(&repo_id, "history.txt", 10).unwrap();
+    let history = router
+        .file_history(&repo_id, "history.txt", None, 10)
+        .unwrap();
     assert_eq!(history.commits.len(), 3);
 
     let reflog = router.reflog(&repo_id, 10).unwrap();
@@ -1254,7 +1256,7 @@ fn bounded_file_history_reports_a_full_page_as_complete() {
     let repo_id = open(&router, &fixture);
 
     let page = router
-        .file_history(&repo_id, "bounded.txt", 2)
+        .file_history(&repo_id, "bounded.txt", None, 2)
         .expect("bounded file history");
     assert_eq!(page.commits.len(), 2, "the probe row is never shown");
     assert!(
@@ -1264,7 +1266,7 @@ fn bounded_file_history_reports_a_full_page_as_complete() {
 
     // total == limit: a full page with nothing cut behind it.
     let exact = router
-        .file_history(&repo_id, "bounded.txt", 5)
+        .file_history(&repo_id, "bounded.txt", None, 5)
         .expect("one-page file history");
     assert_eq!(exact.commits.len(), 5);
     assert!(
@@ -1273,7 +1275,7 @@ fn bounded_file_history_reports_a_full_page_as_complete() {
     );
 
     let deep = router
-        .file_history(&repo_id, "bounded.txt", 10)
+        .file_history(&repo_id, "bounded.txt", None, 10)
         .expect("deep file history");
     assert_eq!(deep.commits.len(), 5);
     assert!(

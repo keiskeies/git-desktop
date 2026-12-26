@@ -24,7 +24,7 @@
  * icon slot today, and a field nothing reads drifts. It lands with the
  * context-menu host that needs it (2.12.8 buildMenu), not before.
  *
- * Registry size: 46 commands (23 git / 18 view / 5 settings), one per
+ * Registry size: 47 commands (24 git / 18 view / 5 settings), one per
  * user-facing action the app exposes today — the same inventory the palette
  * component hand-wrote before this module existed, carried over unchanged
  * including authoring order, which doubles as the same-rank tie-break
@@ -132,6 +132,7 @@ export type PaletteCommandId =
   | 'edit-exclude'
   | 'git-console'
   | 'interactive-rebase'
+  | 'goto-ref'
   | 'stage-hunks'
   | 'toggle-blame'
   | 'task-center'
@@ -305,6 +306,10 @@ export const PALETTE_COMMANDS: readonly PaletteCommandDef[] = [
   { id: 'edit-exclude', group: 'git', labelKey: 'palette.editExclude', disabled: needsRepo },
   { id: 'git-console', group: 'git', labelKey: 'palette.gitConsole', disabled: needsRepo },
   { id: 'interactive-rebase', group: 'git', labelKey: 'palette.interactiveRebase', disabled: needsRepo },
+  // §5.4 Go to Hash / Branch / Tag. Lives in the log pane's toolbar dialog, so
+  // the repo is the only precondition: the dialog itself decides whether the
+  // typed target is loaded, scoped, or an explicit hash filter.
+  { id: 'goto-ref', group: 'git', labelKey: 'palette.gotoRef', disabled: needsRepo },
   {
     id: 'stage-hunks',
     group: 'git',

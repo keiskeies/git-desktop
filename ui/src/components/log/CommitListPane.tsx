@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { App as AntApp, Input, Modal, Spin, type InputRef } from 'antd';
 import {
+  AimOutlined,
   BranchesOutlined,
   EyeOutlined,
   PartitionOutlined,
@@ -24,6 +25,14 @@ import type {
 import { api, toApiError } from '../../api/commands';
 import { CONFIG_SCOPE_LABEL } from '../../lib/configScope';
 import { protectedPatternFor } from '../../lib/protectedBranches';
+import {
+  buildFixup,
+  buildSquashCommits,
+  buildSquashInto,
+  shortcutBlockReason,
+  squashIntoCandidates,
+  type ShortcutResult,
+} from '../../lib/rebaseShortcuts';
 import { headRefKey, localRefKey, remoteRefKey, resolveRefKeys } from '../../lib/logRefSelect';
 import { selectActiveRepo, useAppStore } from '../../store/appStore';
 import { useDiffStore } from '../../store/diffStore';
@@ -53,6 +62,8 @@ import { IncomingSummaryStrip } from './IncomingSummaryStrip';
 import { CommitGraph } from './CommitGraph';
 import { MoreFiltersPopover } from './MoreFiltersPopover';
 import { BranchSelectDialog } from './BranchSelectDialog';
+import { GotoRefDialog } from './GotoRefDialog';
+import { loadedCommitOf, type GotoTarget } from '../../lib/gotoRef';
 import { DROP_SCOPE_COPY, openRevertScopeConfirm } from './RevertFileDialog';
 import { openMainlineDialog } from './MainlineDialog';
 import { mainlineCommands, planMainline, type CherryPickAnswer } from './mainlineChoice';
@@ -131,6 +142,10 @@ export function filterOf(
   range: { since?: number; until?: number },
   paths: string[],
   sort: LogSortDto,
+  // Graph Options (§5.1). Optional with default false so existing callers and
+  // DTOs that predate these fields read as the default (off).
+  firstParent = false,
+  noMerges = false,
 ): LogFilterDto {
   const filter: LogFilterDto = {};
   const trimmed = text.trim();
@@ -149,6 +164,8 @@ export function filterOf(
   if (range.until !== undefined) filter.until = range.until;
   if (paths.length > 0) filter.paths = paths;
   filter.sort = sort;
+  if (firstParent) filter.firstParent = true;
+  if (noMerges) filter.noMerges = true;
   return filter;
 }
 
@@ -175,8 +192,8 @@ export interface BlankMenuCopy {
   myCommits: string;
   mergeCommits: string;
   currentBranchHighlight: string;
-  notCherryPicked: string;
-  notCherryPickedHint: string;
+  firstParent: string;
+  noMerges: string;
   noHeadHint: string;
 }
 
@@ -205,6 +222,9 @@ export interface BlankMenuFilters {
   date: boolean;
   paths: boolean;
   branches: boolean;
+  /** Graph Options are row-set filters too: they arm Reset Filters (§5.1). */
+  firstParent: boolean;
+  noMerges: boolean;
 }
 
 export interface BlankMenuActions {
@@ -218,6 +238,11 @@ export interface BlankMenuActions {
   setShowOption: <K extends keyof LogShowOptions>(key: K, value: LogShowOptions[K]) => void;
   setHighlightOption: <K extends keyof LogHighlightOptions>(key: K, value: LogHighlightOptions[K]) => void;
   graph: boolean;
+  /** Graph Options (§5.1): row-set filters, not display preferences. */
+  firstParent: boolean;
+  noMerges: boolean;
+  setFirstParent: (value: boolean) => void;
+  setNoMerges: (value: boolean) => void;
   show: LogShowOptions;
   highlight: LogHighlightOptions;
   /** The arm the list is currently walked in (appStore `logSort`). */
@@ -246,7 +271,8 @@ export function blankMenuEntries(
   filters: BlankMenuFilters,
   actions: BlankMenuActions,
 ): MenuEntry[] {
-  const filtersActive = filters.text || filters.user || filters.date || filters.paths || filters.branches;
+  const filtersActive =
+    filters.text || filters.user || filters.date || filters.paths || filters.branches || filters.firstParent || filters.noMerges;
   return [
     item({ id: 'refresh', label: copy.refresh, onSelect: actions.refresh }),
     item({
@@ -323,6 +349,18 @@ export function blankMenuEntries(
       children: [
         item({ id: 'graph', label: copy.graph, checked: actions.graph, onSelect: actions.toggleGraph }),
         item({
+          id: 'first-parent',
+          label: copy.firstParent,
+          checked: actions.firstParent,
+          onSelect: () => actions.setFirstParent(!actions.firstParent),
+        }),
+        item({
+          id: 'no-merges',
+          label: copy.noMerges,
+          checked: actions.noMerges,
+          onSelect: () => actions.setNoMerges(!actions.noMerges),
+        }),
+        item({
           id: 'columns',
           label: copy.columns,
           children: [
@@ -372,9 +410,6 @@ export function blankMenuEntries(
           checked: actions.highlight.currentBranch,
           onSelect: () => actions.setHighlightOption('currentBranch', !actions.highlight.currentBranch),
         }),
-        // Same honest placeholder the toolbar's Show ▸ menu carries: the
-        // comparison mode the row would toggle does not exist yet.
-        item({ id: 'not-cherry', label: copy.notCherryPicked, disabled: true, hint: copy.notCherryPickedHint }),
       ],
     }),
   ];
@@ -435,6 +470,10 @@ export function CommitListPane() {
   const pathFilter = useLogStore((state) => state.pathFilter);
   const showGraph = useLogStore((state) => state.showGraph);
   const setShowGraph = useLogStore((state) => state.setShowGraph);
+  const firstParent = useLogStore((state) => state.firstParent);
+  const setFirstParent = useLogStore((state) => state.setFirstParent);
+  const noMerges = useLogStore((state) => state.noMerges);
+  const setNoMerges = useLogStore((state) => state.setNoMerges);
   const show = useLogStore((state) => state.show);
   const setShowOption = useLogStore((state) => state.setShowOption);
   const highlight = useLogStore((state) => state.highlight);
@@ -473,6 +512,7 @@ export function CommitListPane() {
   const [rewordTarget, setRewordTarget] = useState<CommitDto | null>(null);
   const [rewordMessage, setRewordMessage] = useState('');
   const [branchSelectOpen, setBranchSelectOpen] = useState(false);
+  const [gotoOpen, setGotoOpen] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setFilterText(searchValue), DEBOUNCE_MS);
@@ -514,8 +554,8 @@ export function CommitListPane() {
   const startsKey = starts.join(',');
   const range = useMemo(() => epochRangeOf(dateFrom, dateTo), [dateFrom, dateTo]);
   const filter = useMemo(
-    () => filterOf(filterText, userFilter, regex, matchCase, range, filterPaths, logSort),
-    [filterText, userFilter, regex, matchCase, range, filterPaths, logSort],
+    () => filterOf(filterText, userFilter, regex, matchCase, range, filterPaths, logSort, firstParent, noMerges),
+    [filterText, userFilter, regex, matchCase, range, filterPaths, logSort, firstParent, noMerges],
   );
   const fKey = filterKeyOf(filter);
   /**
@@ -950,6 +990,18 @@ export function CommitListPane() {
   const showMenu = (anchor: HTMLElement) => {
     openMenuForAnchor(anchor, [
       item({
+        id: 'first-parent',
+        label: t('log.firstParent'),
+        checked: firstParent,
+        onSelect: () => setFirstParent(!firstParent),
+      }),
+      item({
+        id: 'no-merges',
+        label: t('log.noMerges'),
+        checked: noMerges,
+        onSelect: () => setNoMerges(!noMerges),
+      }),
+      item({
         id: 'compact-refs',
         label: t('log.compactRefs'),
         checked: show.compactRefs,
@@ -999,12 +1051,6 @@ export function CommitListPane() {
         checked: highlight.currentBranch,
         onSelect: () => setHighlightOption('currentBranch', !highlight.currentBranch),
       }),
-      item({
-        id: 'not-cherry',
-        label: t('log.notCherryPicked'),
-        disabled: true,
-        hint: t('log.notCherryPickedHint'),
-      }),
     ]);
   };
 
@@ -1024,7 +1070,20 @@ export function CommitListPane() {
     setMatchCase(false);
     clearMore();
     clearBranches();
-  }, [setFilterText, setUserFilter, setRegex, setMatchCase, clearMore, clearBranches]);
+    // Graph Options narrow the row set too, so Reset Filters must clear them
+    // (otherwise the button would be enabled over a filter it cannot reset).
+    setFirstParent(false);
+    setNoMerges(false);
+  }, [
+    setFilterText,
+    setUserFilter,
+    setRegex,
+    setMatchCase,
+    clearMore,
+    clearBranches,
+    setFirstParent,
+    setNoMerges,
+  ]);
 
   /**
    * DESIGN.md 2.12.6 「提交列表空白」: the blank-area menu. Structure and
@@ -1060,8 +1119,8 @@ export function CommitListPane() {
         myCommits: t('log.myCommits'),
         mergeCommits: t('log.mergeCommits'),
         currentBranchHighlight: t('log.currentBranchHighlight'),
-        notCherryPicked: t('log.notCherryPicked'),
-        notCherryPickedHint: t('log.notCherryPickedHint'),
+        firstParent: t('log.firstParent'),
+        noMerges: t('log.noMerges'),
         noHeadHint: t('log.noHeadToPinHint'),
       },
       { head, allBranches: selectedRefs.length === 0 },
@@ -1074,6 +1133,8 @@ export function CommitListPane() {
         date: dateFrom !== null || dateTo !== null,
         paths: filterPaths.length > 0,
         branches: selectedRefs.length > 0,
+        firstParent,
+        noMerges,
       },
       {
         refresh: runRefresh,
@@ -1088,6 +1149,10 @@ export function CommitListPane() {
         setShowOption,
         setHighlightOption,
         graph: showGraph,
+        firstParent,
+        noMerges,
+        setFirstParent,
+        setNoMerges,
         show,
         highlight,
         // Not in the filters block above: sort orders the rows but filters
@@ -1103,6 +1168,41 @@ export function CommitListPane() {
     commits.forEach((commit, index) => map.set(commit.id, index));
     return map;
   }, [commits]);
+
+  /** §5.4: apply a target from GotoRefDialog — or a commit found via its ref tip — as one inspect action. */
+  const goToTarget = (target: GotoTarget) => {
+    const loadedId = loadedCommitOf(target, commits);
+    if (loadedId !== null) {
+      const index = commitIndex.get(loadedId);
+      if (index !== undefined) {
+        setSelectedIds([loadedId]);
+        anchorRef.current = loadedId;
+        setActiveRow(index);
+        virtualizer.scrollToIndex(index, { align: 'center' });
+        void selectCommit(repoId, loadedId);
+      }
+      return;
+    }
+    if (target.kind === 'ref') {
+      // Tip not among the loaded rows: re-scope at the ref and clear the text
+      // lane, so the next fetch is the branch's own history rather than a message search.
+      focusRef(target.refKey);
+      setRegex(false);
+      setSearchValue('');
+      setFilterText('');
+      message.info(t('log.gotoRefScoped', { ref: target.name }));
+      return;
+    }
+    if (target.kind === 'hash') {
+      // The store's exact-hash lane (filterOf's hex arm). Mirror the prefix into
+      // the box too: the 250ms debounce then re-affirms the same value instead of
+      // erasing this filter with a stale search string.
+      setRegex(false);
+      setSearchValue(target.hash);
+      setFilterText(target.hash);
+      message.info(t('log.gotoRefHashFiltered', { hash: target.hash }));
+    }
+  };
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   /** Oldest → newest, matching git's todo/cherry-pick application order. */
@@ -1437,10 +1537,93 @@ export function CommitListPane() {
     openDialog({ kind: 'interactiveRebase', upstream: parent, entries, truncated: hasMore });
   }, [repoId, selectedCommits, commits, hasMore, openDialog, message, t, opsBlocked]);
 
+  /**
+   * Right-click rewrite shortcuts (Squash Commits / Fixup / Squash Into).
+   * They only build a todo; the interactive rebase dialog still opens for review
+   * and its Start button is the one path that dispatches `startRebase`.
+   * Every gate is conservative: a view that cannot prove a contiguous
+   * first-parent range from loaded rows is disabled rather than guessed.
+   */
+  const shortcutMessage = (key: string): string => {
+    switch (key) {
+      case 'conflict.blocksCommit':
+        return t('conflict.blocksCommit');
+      case 'log.protectedBranchHint':
+        return t('log.protectedBranchHint');
+      case 'rebase.hintTruncated': return t('rebase.hintTruncated');
+      case 'rebase.hintFiltered':
+        return t('rebase.hintFiltered');
+      case 'rebase.hintCurrentBranch':
+        return t('rebase.hintCurrentBranch');
+      case 'rebase.hintContiguous':
+        return t('rebase.hintContiguous');
+      case 'rebase.hintSelectTwo':
+        return t('rebase.hintSelectTwo');
+      case 'rebase.hintParentMissing':
+        return t('rebase.hintParentMissing');
+      case 'rebase.hintNoTarget':
+        return t('rebase.hintNoTarget');
+      case 'rebase.hintMerge':
+        return t('rebase.hintMerge');
+      case 'rebase.rootCommit':
+        return t('rebase.rootCommit');
+      case 'rebase.errLeadingSquash':
+        return t('rebase.errLeadingSquash');
+      default:
+        return t('rebase.invalid_todo');
+    }
+  };
+
+  const shortcutState = {
+    opsBlocked,
+    protectedBranch: Boolean(protectedPattern),
+    hasMore,
+    logSort,
+    firstParent,
+    noMerges,
+    filterActive:
+      filterText.trim() !== '' ||
+      searchValue.trim() !== '' ||
+      userFilter !== null ||
+      dateFrom !== null ||
+      dateTo !== null ||
+      filterPaths.length > 0,
+    branchScoped: selectedRefs.length > 0,
+    detached: (repo?.snapshot?.detached ?? false) || !head,
+  };
+  const shortcutBlockedKey = shortcutBlockReason(shortcutState);
+  const shortcutHint = shortcutBlockedKey ? shortcutMessage(shortcutBlockedKey) : undefined;
+
+  const runRebaseShortcut = (result: ShortcutResult) => {
+    if (!repoId) {
+      message.warning(t('rebase.noRange'));
+      return;
+    }
+    if (shortcutBlockedKey) {
+      message.warning(shortcutMessage(shortcutBlockedKey));
+      return;
+    }
+    if (hasMore) {
+      message.warning(t('rebase.hintTruncated'));
+      return;
+    }
+    if (!result.ok) {
+      message.warning(shortcutMessage(result.errorKey));
+      return;
+    }
+    openDialog({ kind: 'interactiveRebase', upstream: result.upstream, entries: result.entries, truncated: hasMore });
+  };
+
   useEffect(() => {
     window.addEventListener('ag:interactive-rebase', openInteractiveRebase);
     return () => window.removeEventListener('ag:interactive-rebase', openInteractiveRebase);
   }, [openInteractiveRebase]);
+
+  useEffect(() => {
+    const openGoto = () => setGotoOpen(true);
+    window.addEventListener('ag:goto-ref', openGoto);
+    return () => window.removeEventListener('ag:goto-ref', openGoto);
+  }, []);
 
   /**
    * Opens the compare view for this commit against one resolved revision
@@ -1506,6 +1689,19 @@ export function CommitListPane() {
     const protectedHint = protectedPattern ? t('log.protectedBranchHint') : undefined;
     const blockingHint = rewriteHint ?? protectedHint;
     const compareBranches = compareBranchEntries(commit);
+    // Rewrite shortcuts: one gate for all three, then a per-row reason.
+    const squashInto = squashIntoCandidates(commits, commit.id);
+    const fixupHint = shortcutHint ?? (() => {
+      const built = buildFixup(commits, commit);
+      return built.ok ? undefined : shortcutMessage(built.errorKey);
+    })();
+    const squashIntoHint =
+      shortcutHint ??
+      (commit.parents.length > 1
+        ? t('rebase.hintMerge')
+        : squashInto.length === 0
+          ? t('rebase.hintNoTarget')
+          : undefined);
     return [
       item({ id: 'show-diff', label: t('context.showDiff'), shortcut: 'Ctrl+D', onSelect: () => void showCommitDiff(commit) }),
       // Read-only compare (DESIGN.md 2.14.2): it computes nothing outside the repo's
@@ -1610,6 +1806,31 @@ export function CommitListPane() {
         hint: blockingHint,
         onSelect: () => openInteractiveRebase(),
       }),
+      item({
+        id: 'fixup',
+        label: t('rebase.menuFixup'),
+        disabled: Boolean(fixupHint),
+        hint: fixupHint,
+        onSelect: () => runRebaseShortcut(buildFixup(commits, commit)),
+      }),
+      // A disabled parent cannot open its flyout (ContextMenu), so when the
+      // gate is closed the row carries the hint itself instead of children.
+      squashIntoHint
+        ? item({ id: 'squash-into', label: t('rebase.menuSquashInto'), disabled: true, hint: squashIntoHint })
+        : item({
+            id: 'squash-into',
+            label: t('rebase.menuSquashInto'),
+            children: squashInto.map((target) => {
+              const built = buildSquashInto(commits, commit.id, target.id);
+              return item({
+                id: `squash-into-${target.id}`,
+                label: `${shortHash(target.id)} ${target.summary}`,
+                disabled: !built.ok,
+                hint: built.ok ? undefined : shortcutMessage(built.errorKey),
+                onSelect: () => runRebaseShortcut(built),
+              });
+            }),
+          }),
       separator(),
       item({ id: 'copy-hash', label: t('log.copyHash'), onSelect: () => void copyTextSafe(commit.id) }),
       item({ id: 'copy-short', label: t('log.copyShortHash'), onSelect: () => void copyTextSafe(shortHash(commit.id)) }),
@@ -1630,6 +1851,8 @@ export function CommitListPane() {
     const rewriteHint = opsBlocked ? t('conflict.blocksCommit') : undefined;
     // Same precedence as commitMenu: opsBlocked first, protection second, one hint per row.
     const blockingHint = rewriteHint ?? (protectedPattern ? t('log.protectedBranchHint') : undefined);
+    const squashResult = buildSquashCommits(commits, targets);
+    const batchSquashHint = shortcutHint ?? (squashResult.ok ? undefined : shortcutMessage(squashResult.errorKey));
     return [
       item({
         id: 'show-diff',
@@ -1671,6 +1894,13 @@ export function CommitListPane() {
         disabled: Boolean(blockingHint),
         hint: blockingHint,
         onSelect: () => openInteractiveRebase(),
+      }),
+      item({
+        id: 'squash-commits',
+        label: t('rebase.menuSquashCommits'),
+        disabled: Boolean(batchSquashHint),
+        hint: batchSquashHint,
+        onSelect: () => runRebaseShortcut(buildSquashCommits(commits, targets)),
       }),
     ];
   };
@@ -1810,6 +2040,7 @@ export function CommitListPane() {
           </div>
           <div className="ag-log-toolbar-actions">
             <IconButton title={t('log.refresh')} icon={<ReloadOutlined />} onClick={runRefresh} />
+            <IconButton title={t('log.gotoRef')} icon={<AimOutlined />} onClick={() => setGotoOpen(true)} />
             {/*
               The glyph names the action, not the state (pause while following, play while
               held): a button's job is to be clicked. The state itself is said in words by
@@ -2213,6 +2444,16 @@ export function CommitListPane() {
             for (const key of keys) toggleBranch(key);
           }}
           onClose={() => setBranchSelectOpen(false)}
+        />
+      ) : null}
+
+      {/* §5.4: mounted per opening so a closed dialog drops its draft and its error. */}
+      {gotoOpen ? (
+        <GotoRefDialog
+          commits={commits}
+          tree={branchTree}
+          onTarget={goToTarget}
+          onClose={() => setGotoOpen(false)}
         />
       ) : null}
     </div>

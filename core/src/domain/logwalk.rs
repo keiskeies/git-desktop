@@ -95,6 +95,14 @@ pub struct LogFilter {
     /// 但换序后的第 2 页必须继续用第 1 页的序走，否则页间会重叠/漏行。
     /// 排序不是收窄，所以它**不**参与 [`LogFilter::is_active`]。
     pub sort: LogSort,
+    /// Graph Options「Show first parent」: when popping a commit, only
+    /// `parents[0]` may enter the heap. Roots still emit normally. Unlike
+    /// `sort` this changes which rows exist, so it counts in `is_active`.
+    pub first_parent: bool,
+    /// Graph Options「No merges」: a commit with more than one parent never
+    /// becomes a row. Its parents are still queued (the walker does that
+    /// before matching), otherwise the other side of the merge would vanish.
+    pub no_merges: bool,
 }
 
 /// How a commit relates to one of the paths in [`LogFilter::paths`].
@@ -162,6 +170,11 @@ struct PreparedFilter {
     match_case: bool,
     since: Option<i64>,
     until: Option<i64>,
+    /// 「No merges」 is a row filter like the others, but it is decided here so
+    /// both the walker and the bare [`LogFilter::matches`] agree. The walker
+    /// schedules parents before calling this, which is what keeps the other
+    /// side of a merge reachable.
+    no_merges: bool,
 }
 
 /// Path syntaxes that make no promise about which files they select, so they are
@@ -224,6 +237,9 @@ pub fn normalize_paths(raw: &[String]) -> Option<Vec<String>> {
 
 impl PreparedFilter {
     fn matches(&self, meta: &CommitMeta) -> bool {
+        if self.no_merges && meta.parents.len() > 1 {
+            return false;
+        }
         if let Some(since) = self.since {
             if meta.time < since {
                 return false;
@@ -285,6 +301,8 @@ impl LogFilter {
             || normalize_paths(&self.paths)
                 .map(|paths| !paths.is_empty())
                 .unwrap_or(true)
+            || self.first_parent
+            || self.no_merges
     }
 
     pub fn matches(&self, meta: &CommitMeta) -> bool {
@@ -342,6 +360,7 @@ impl LogFilter {
             match_case: self.match_case,
             since: self.since,
             until: self.until,
+            no_merges: self.no_merges,
         })
     }
 }
@@ -915,7 +934,15 @@ fn walk_page_core(
                 }
             }
         }
-        for parent in &meta.parents {
+        // 「Show first parent」: only the first parent may enter the frontier for
+        // this pop. The guarded bookkeeping above still settles ALL parents,
+        // because every one of them was counted when this commit was queued.
+        let parents = if filter.first_parent {
+            &meta.parents[..meta.parents.len().min(1)]
+        } else {
+            &meta.parents[..]
+        };
+        for parent in parents {
             if seen.contains(parent) {
                 continue;
             }
@@ -1527,6 +1554,174 @@ mod tests {
             ..LogFilter::default()
         }
         .is_active());
+        // Graph Options change the row set: unlike sort they ARE active.
+        assert!(!LogFilter::default().first_parent);
+        assert!(!LogFilter::default().no_merges);
+        assert!(LogFilter {
+            first_parent: true,
+            ..LogFilter::default()
+        }
+        .is_active());
+        assert!(LogFilter {
+            no_merges: true,
+            ..LogFilter::default()
+        }
+        .is_active());
+    }
+
+    // ---- Graph Options（§5.1）-----------------------------------------------
+
+    /// 一个 merge 9 带着左侧 first-parent 线 8 → 7 → 5 → 4 与右侧 6 → 5。
+    /// 6 只通过 merge 的第二父可达：first-parent 若漏掉父边限制，6 就会冒出来；
+    /// no-merges 若把整个 merge 子图丢掉，6 同样会消失。
+    fn graph_options_dag() -> FakeDag {
+        let mut dag = FakeDag::default();
+        dag.add(9, 90, &[8, 6], "merge", "alice");
+        dag.add(8, 80, &[7], "main one", "alice");
+        dag.add(7, 70, &[5], "main two", "bob");
+        dag.add(6, 60, &[5], "side one", "carol");
+        dag.add(5, 50, &[4], "shared", "alice");
+        dag.add(4, 40, &[], "root", "alice");
+        dag
+    }
+
+    #[test]
+    fn first_parent_follows_only_the_first_parent_chain() {
+        let mut dag = graph_options_dag();
+        // 无过滤时全图（含 6 的旁支）都在；first-parent 只走 9 的 parents[0]，
+        // 但 merge 行 9 自己仍是普通一行。
+        let all = walk_page(&mut dag, &[], &[oid(9)], &LogFilter::default(), 10).unwrap();
+        assert_eq!(ids(&all), vec![9, 8, 7, 6, 5, 4]);
+        let filter = LogFilter {
+            first_parent: true,
+            ..LogFilter::default()
+        };
+        let page = walk_page(&mut dag, &[], &[oid(9)], &filter, 10).unwrap();
+        assert_eq!(
+            ids(&page),
+            vec![9, 8, 7, 5, 4],
+            "the second-parent branch 6 is skipped"
+        );
+        assert!(!page.has_more);
+        // 根 commit 没有父，不是错误：正常出。
+        let root_only = walk_page(&mut dag, &[], &[oid(4)], &filter, 10).unwrap();
+        assert_eq!(ids(&root_only), vec![4]);
+    }
+
+    #[test]
+    fn no_merges_hides_merge_rows_but_keeps_both_parent_sides_reachable() {
+        let mut dag = graph_options_dag();
+        let filter = LogFilter {
+            no_merges: true,
+            ..LogFilter::default()
+        };
+        let page = walk_page(&mut dag, &[], &[oid(9)], &filter, 10).unwrap();
+        // 9 是 merge：不出行。但它的两个父 8 与 6 都还在堆里，6 的旁支照常出现，
+        // 共享尾 5 只出一次。若把 merge 的父边一起丢，这里会少 6。
+        assert_eq!(ids(&page), vec![8, 7, 6, 5, 4]);
+        assert!(!ids(&page).contains(&9));
+        assert!(
+            ids(&page).contains(&6),
+            "the other side of the merge must survive"
+        );
+        assert!(!page.has_more);
+    }
+
+    #[test]
+    fn first_parent_plus_no_merges_is_the_plain_first_parent_line() {
+        let mut dag = graph_options_dag();
+        let filter = LogFilter {
+            first_parent: true,
+            no_merges: true,
+            ..LogFilter::default()
+        };
+        let page = walk_page(&mut dag, &[], &[oid(9)], &filter, 10).unwrap();
+        // 纯 first-parent 链去掉 merge 行：等价于 linear 的 [8, 7, 5, 4]，无重复、
+        // 无旁支 6，也不漏掉不可由第一父到达之外的非 merge 节点。
+        assert_eq!(ids(&page), vec![8, 7, 5, 4]);
+        assert_eq!(ids(&page).len(), 4);
+        assert!(!page.has_more);
+    }
+
+    #[test]
+    fn graph_options_row_filters_also_apply_to_bare_matches() {
+        let dag = graph_options_dag();
+        let merge = dag.meta.get(&oid(9)).unwrap().clone();
+        let tip = dag.meta.get(&oid(8)).unwrap().clone();
+        assert!(LogFilter::default().matches(&merge));
+        assert!(!LogFilter {
+            no_merges: true,
+            ..LogFilter::default()
+        }
+        .matches(&merge));
+        assert!(LogFilter {
+            no_merges: true,
+            ..LogFilter::default()
+        }
+        .matches(&tip));
+        // first_parent 只限制父边入堆，不改行匹配本身。
+        assert!(LogFilter {
+            first_parent: true,
+            ..LogFilter::default()
+        }
+        .matches(&merge));
+    }
+
+    #[test]
+    fn graph_options_ledgered_paging_has_no_shifted_rows_or_cursor_loss() {
+        for (first_parent, no_merges, expected) in [
+            (true, false, vec![9u8, 8, 7, 5, 4]),
+            (false, true, vec![8u8, 7, 6, 5, 4]),
+            (true, true, vec![8u8, 7, 5, 4]),
+        ] {
+            let filter = LogFilter {
+                first_parent,
+                no_merges,
+                ..LogFilter::default()
+            };
+            let mut dag = graph_options_dag();
+            let single = walk_page(&mut dag, &[], &[oid(9)], &filter, 10).unwrap();
+            assert_eq!(
+                ids(&single),
+                expected,
+                "single page first_parent={first_parent} no_merges={no_merges}"
+            );
+            assert!(!single.has_more);
+            for page_size in [1usize, 2] {
+                let mut dag = graph_options_dag();
+                let (rows, flags) =
+                    paged_ids_with_ledger(&mut dag, &[oid(9)], &[oid(9)], &filter, page_size)
+                        .unwrap();
+                assert_eq!(rows, expected, "ledgered paging at size {page_size}");
+                assert!(
+                    flags.iter().all(|flag| !*flag),
+                    "no may_repeat under graph options"
+                );
+            }
+            // 游标续载：第一页 limit 2 的 has_more 与后续页一起复现单页的精确序。
+            let mut dag = graph_options_dag();
+            let first = walk_page(&mut dag, &[], &[oid(9)], &filter, 2).unwrap();
+            assert!(first.has_more, "more rows remain");
+            let mut rest = Vec::new();
+            let mut frontier = first.frontier.clone();
+            while !frontier.is_empty() {
+                let page = walk_page(&mut dag, &frontier, &[], &filter, 2).unwrap();
+                rest.extend(ids(&page));
+                frontier = page.frontier;
+            }
+            // 无账本 wrapper 会重发共享尾（既有已知退化），但账本路径不能；
+            // 这里只钉游标绝不出错/漏行：首段 + 续段覆盖每个期望 oid。
+            let mut seen: Vec<u8> = ids(&first);
+            for id in &rest {
+                if !seen.contains(id) {
+                    seen.push(*id);
+                }
+            }
+            assert_eq!(
+                seen, expected,
+                "cursor resume covers the same non-merge rows"
+            );
+        }
     }
 
     // ---- Sort ▸（台账④）----------------------------------------------------

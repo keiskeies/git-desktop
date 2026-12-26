@@ -4906,9 +4906,10 @@ impl RepoRouter {
         &self,
         repo_id: &str,
         path: &str,
+        rev: Option<&str>,
         limit: u32,
     ) -> Result<CommitListDto, ApiError> {
-        self.with_session(repo_id, |session| session.file_history(path, limit))
+        self.with_session(repo_id, |session| session.file_history(path, rev, limit))
     }
 
     pub fn reflog(&self, repo_id: &str, limit: u32) -> Result<ReflogDto, ApiError> {
@@ -5653,8 +5654,9 @@ impl RepoRouter {
             FileHistory {
                 repo_id,
                 path,
+                rev,
                 limit,
-            } => serde_json::to_value(self.file_history(&repo_id, &path, limit)?)
+            } => serde_json::to_value(self.file_history(&repo_id, &path, rev.as_deref(), limit)?)
                 .map_err(serialize_error)?,
             Reflog { repo_id, limit } => {
                 serde_json::to_value(self.reflog(&repo_id, limit)?).map_err(serialize_error)?

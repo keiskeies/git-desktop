@@ -43,8 +43,8 @@ const COPY: BlankMenuCopy = {
   myCommits: 'log.myCommits',
   mergeCommits: 'log.mergeCommits',
   currentBranchHighlight: 'log.currentBranchHighlight',
-  notCherryPicked: 'log.notCherryPicked',
-  notCherryPickedHint: 'log.notCherryPickedHint',
+  firstParent: 'log.firstParent',
+  noMerges: 'log.noMerges',
   noHeadHint: 'log.noHeadToPinHint',
 };
 
@@ -64,6 +64,10 @@ function trackedActions(overrides: Partial<BlankMenuActions> = {}) {
     setShowOption: (key, value) => calls.push(`setShowOption:${String(key)}:${String(value)}`),
     setHighlightOption: (key, value) => calls.push(`setHighlightOption:${String(key)}:${String(value)}`),
     graph: false,
+    firstParent: false,
+    noMerges: false,
+    setFirstParent: (value) => calls.push(`setFirstParent:${String(value)}`),
+    setNoMerges: (value) => calls.push(`setNoMerges:${String(value)}`),
     show: { author: true, commitTimestamp: false, tagNames: true, compactRefs: false },
     highlight: { myCommits: false, mergeCommits: true, currentBranch: false },
     sort: 'committer_time' as LogSortDto,
@@ -73,7 +77,15 @@ function trackedActions(overrides: Partial<BlankMenuActions> = {}) {
   return { actions, calls };
 }
 
-const NO_FILTERS: BlankMenuFilters = { text: false, user: false, date: false, paths: false, branches: false };
+const NO_FILTERS: BlankMenuFilters = {
+  text: false,
+  user: false,
+  date: false,
+  paths: false,
+  branches: false,
+  firstParent: false,
+  noMerges: false,
+};
 const ALL_BRANCHES: BlankMenuScope = { head: 'abc123', allBranches: true };
 
 function entry(entries: MenuEntry[], id: string): MenuItemEntry {
@@ -216,7 +228,7 @@ test('show-options: structure mirrors the toolbar Show ▸ menu plus the graph r
   assert.ok(show.children, 'sub-menu');
   assert.deepEqual(
     show.children.map((e) => (e.type === 'separator' ? '─' : e.id)),
-    ['graph', 'columns', 'tag-names', 'compact-refs', '─', 'highlight-header', 'my-commits', 'merge-commits', 'current-branch', 'not-cherry'],
+    ['graph', 'first-parent', 'no-merges', 'columns', 'tag-names', 'compact-refs', '─', 'highlight-header', 'my-commits', 'merge-commits', 'current-branch'],
   );
   const columns = entry(show.children, 'columns');
   assert.deepEqual(
@@ -232,6 +244,8 @@ test('show-options: every toggle reflects state and flips exactly its own setter
   // Reflects the caller's state — from trackedActions: graph off, author on,
   // timestamp off, tagNames on, compactRefs off; my off, merge on, current off.
   assert.equal(entry(kids, 'graph').checked, false);
+  assert.equal(entry(kids, 'first-parent').checked, false);
+  assert.equal(entry(kids, 'no-merges').checked, false);
   const columns = entry(kids, 'columns');
   assert.equal(entry(columns.children ?? [], 'column-author').checked, true);
   assert.equal(entry(columns.children ?? [], 'column-timestamp').checked, false);
@@ -242,20 +256,53 @@ test('show-options: every toggle reflects state and flips exactly its own setter
   assert.equal(entry(kids, 'current-branch').checked, false);
   // One click per row, flipping the CURRENT value — not hard-coded true.
   entry(kids, 'graph').onSelect?.();
+  entry(kids, 'first-parent').onSelect?.();
+  entry(kids, 'no-merges').onSelect?.();
   entry(kids, 'tag-names').onSelect?.();
   entry(kids, 'my-commits').onSelect?.();
   entry(columns.children ?? [], 'column-author').onSelect?.();
-  assert.deepEqual(calls, ['toggleGraph', 'setShowOption:tagNames:false', 'setHighlightOption:myCommits:true', 'setShowOption:author:false']);
+  assert.deepEqual(calls, [
+    'toggleGraph',
+    'setFirstParent:true',
+    'setNoMerges:true',
+    'setShowOption:tagNames:false',
+    'setHighlightOption:myCommits:true',
+    'setShowOption:author:false',
+  ]);
 });
 
-test('show-options: highlight header is a label, not-cherry stays honest-disabled', () => {
+test('show-options: highlight header is a label; the not-cherry placeholder is gone', () => {
   const { actions } = trackedActions();
   const kids = entry(blankMenuEntries(COPY, ALL_BRANCHES, NO_FILTERS, actions), 'show-options').children ?? [];
   const header = entry(kids, 'highlight-header');
   assert.equal(header.label, 'log.highlight');
   assert.equal(header.disabled, true);
   assert.equal(header.hint, undefined, 'a section label, not an unavailable action');
-  const notCherry = entry(kids, 'not-cherry');
-  assert.equal(notCherry.disabled, true);
-  assert.equal(notCherry.hint, 'log.notCherryPickedHint');
+  // §5.1 removed the never-implemented placeholder: no row may pretend to be
+  // an unavailable cherry-pick filter. The Graph Options rows are real filters.
+  assert.equal(
+    kids.some((e) => e.type === 'item' && e.id === 'not-cherry'),
+    false,
+  );
+  assert.equal(entry(kids, 'first-parent').label, 'log.firstParent');
+  assert.equal(entry(kids, 'no-merges').label, 'log.noMerges');
+});
+
+test('show-options: graph options reflect state and only their own setter', () => {
+  const { actions, calls } = trackedActions({ firstParent: true, noMerges: false });
+  const kids = entry(blankMenuEntries(COPY, ALL_BRANCHES, NO_FILTERS, actions), 'show-options').children ?? [];
+  assert.equal(entry(kids, 'first-parent').checked, true);
+  assert.equal(entry(kids, 'no-merges').checked, false);
+  entry(kids, 'first-parent').onSelect?.();
+  entry(kids, 'no-merges').onSelect?.();
+  assert.deepEqual(calls, ['setFirstParent:false', 'setNoMerges:true']);
+});
+
+test('reset: a graph option alone enables Reset Filters', () => {
+  for (const lane of ['firstParent', 'noMerges'] as const) {
+    const { actions } = trackedActions();
+    const reset = entry(blankMenuEntries(COPY, ALL_BRANCHES, { ...NO_FILTERS, [lane]: true }, actions), 'reset-filters');
+    assert.ok(!reset.disabled, `${lane} alone enables Reset`);
+    assert.equal(reset.hint, undefined);
+  }
 });

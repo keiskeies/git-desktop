@@ -5916,6 +5916,16 @@ export type LogFilterDto_Deserialize = {
 	 *  必须逐页同序，否则页间重叠/漏行。
 	 */
 	sort?: LogSortDto_Deserialize,
+	/**
+	 *  Graph Options「Show first parent」: walk the first-parent chain only.
+	 *  A row filter, not a sort, so it counts as active.
+	 */
+	firstParent?: boolean,
+	/**
+	 *  Graph Options「No merges」: hide commits with more than one parent while
+	 *  keeping every parent reachable for the walk.
+	 */
+	noMerges?: boolean,
 };
 
 export type LogFilterDto_Serialize = {
@@ -5947,6 +5957,16 @@ export type LogFilterDto_Serialize = {
 	 *  必须逐页同序，否则页间重叠/漏行。
 	 */
 	sort: LogSortDto_Serialize,
+	/**
+	 *  Graph Options「Show first parent」: walk the first-parent chain only.
+	 *  A row filter, not a sort, so it counts as active.
+	 */
+	firstParent: boolean,
+	/**
+	 *  Graph Options「No merges」: hide commits with more than one parent while
+	 *  keeping every parent reachable for the walk.
+	 */
+	noMerges: boolean,
 };
 
 export type LogFrontierDto = {
@@ -7468,7 +7488,12 @@ scopePaths?: string[] | null } | { type: "applyPatch"; repoId: string; request: 
  *  different shapes (a verdict vs a snapshot) and the dialog calls this one
  *  repeatedly while the user types.
  */
-{ type: "previewPatch"; repoId: string; request: PatchRequestDto } | { type: "blame"; repoId: string; path: string; rev?: string | null } | { type: "fileHistory"; repoId: string; path: string; limit: number } | { type: "reflog"; repoId: string; limit: number } | { type: "worktreePatch"; repoId: string; paths?: string[]; strategy?: WhitespaceStrategyDto | null } | 
+{ type: "previewPatch"; repoId: string; request: PatchRequestDto } | { type: "blame"; repoId: string; path: string; rev?: string | null } | { type: "fileHistory"; repoId: string; path: string; 
+/**
+ *  Single revision tip to walk from. Absent or null keeps the
+ *  original HEAD-scoped history (DESIGN.md 5.5).
+ */
+rev?: string | null; limit: number } | { type: "reflog"; repoId: string; limit: number } | { type: "worktreePatch"; repoId: string; paths?: string[]; strategy?: WhitespaceStrategyDto | null } | 
 /**
  *  Patch of the index against HEAD (2.9.1 staged scope) — the patch a staged
  *  Diff tab is showing, and therefore the patch its Copy/Save Patch actions
@@ -8328,7 +8353,12 @@ scopePaths?: string[] } | { type: "applyPatch"; repoId: string; request: PatchRe
  *  different shapes (a verdict vs a snapshot) and the dialog calls this one
  *  repeatedly while the user types.
  */
-{ type: "previewPatch"; repoId: string; request: PatchRequestDto } | { type: "blame"; repoId: string; path: string; rev: string | null } | { type: "fileHistory"; repoId: string; path: string; limit: number } | { type: "reflog"; repoId: string; limit: number } | { type: "worktreePatch"; repoId: string; paths: string[]; strategy: WhitespaceStrategyDto | null } | 
+{ type: "previewPatch"; repoId: string; request: PatchRequestDto } | { type: "blame"; repoId: string; path: string; rev: string | null } | { type: "fileHistory"; repoId: string; path: string; 
+/**
+ *  Single revision tip to walk from. Absent or null keeps the
+ *  original HEAD-scoped history (DESIGN.md 5.5).
+ */
+rev: string | null; limit: number } | { type: "reflog"; repoId: string; limit: number } | { type: "worktreePatch"; repoId: string; paths: string[]; strategy: WhitespaceStrategyDto | null } | 
 /**
  *  Patch of the index against HEAD (2.9.1 staged scope) — the patch a staged
  *  Diff tab is showing, and therefore the patch its Copy/Save Patch actions

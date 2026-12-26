@@ -164,6 +164,13 @@ export function CommandPalette({ open, onClose, onRequestOpen }: CommandPaletteP
       'edit-exclude': () => openDialog({ kind: 'ignoreFile', address: EXCLUDE_ADDRESS, originPath: null }),
       'git-console': () => openDialog({ kind: 'gitConsole' }),
       'interactive-rebase': () => dispatch('ag:interactive-rebase'),
+      // §5.4. Same shape as focus-search: the dialog is mounted by the log pane,
+      // so bring that pane on screen first and dispatch on the next frame.
+      'goto-ref': () => {
+        setLogTab('log');
+        dispatch('ag:show-log');
+        requestAnimationFrame(() => dispatch('ag:goto-ref'));
+      },
       'stage-hunks': () => dispatch('ag:stage-included-hunks'),
       // Guarded by `needsThreeWay`, so the tab exists and its scope writes the
       // index whenever this runs; the `?.` only keeps the compiler honest about

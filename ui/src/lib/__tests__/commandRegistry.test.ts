@@ -125,6 +125,7 @@ const UNION_IDS: Record<PaletteCommandId, true> = {
   'edit-exclude': true,
   'git-console': true,
   'interactive-rebase': true,
+  'goto-ref': true,
   'stage-hunks': true,
   'toggle-blame': true,
   'task-center': true,
@@ -206,7 +207,7 @@ test('ids are unique and exactly the PaletteCommandId union', () => {
   assert.deepEqual([...ids].sort(), Object.keys(UNION_IDS).sort(), 'registry ids and the id union must be the same set');
 });
 
-test('the documented inventory holds: 46 commands, 23 git / 18 view / 5 settings', () => {
+test('the documented inventory holds: 47 commands, 24 git / 18 view / 5 settings', () => {
   // The module header claims these counts; this pins the claim so a future
   // add/remove updates header and test together. 44 = the pre-registry hand-
   // written 42 plus the two commands lib/shortcuts.ts proved existed (the
@@ -223,8 +224,8 @@ test('the documented inventory holds: 46 commands, 23 git / 18 view / 5 settings
   // tab goes — the Log tab renders the identical three-column body (D165 made the
   // two indistinguishable), so 「显示 Git 标签」 answered the same question twice.
   const byGroup = GROUPS.map((g) => [g, PALETTE_COMMANDS.filter((c) => c.group === g).length] as const);
-  assert.equal(PALETTE_COMMANDS.length, 46);
-  assert.deepEqual(Object.fromEntries(byGroup), { git: 23, view: 18, settings: 5 });
+  assert.equal(PALETTE_COMMANDS.length, 47);
+  assert.deepEqual(Object.fromEntries(byGroup), { git: 24, view: 18, settings: 5 });
 });
 
 test('every command has one of the three DESIGN.md 2.9.3 groups', () => {
@@ -303,6 +304,7 @@ test('no repository: every repo-bound command is disabled with palette.needsRepo
     'edit-exclude',
     'git-console',
     'interactive-rebase',
+    'goto-ref',
   ];
   for (const id of repoBound) {
     assert.equal(reasonKeyWhenDisabled(id, ALL_OFF), 'palette.needsRepo', `${id} must cite needsRepo without a repo`);

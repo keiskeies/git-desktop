@@ -47,6 +47,10 @@ interface PersistedLogOptions {
   showGraph: boolean;
   show: LogShowOptions;
   highlight: LogHighlightOptions;
+  /** Graph Options「Show first parent」: a view preference like showGraph. */
+  firstParent: boolean;
+  /** Graph Options「No merges」: a view preference like showGraph. */
+  noMerges: boolean;
 }
 
 /**
@@ -196,6 +200,9 @@ function loadOptions(): PersistedLogOptions {
     showGraph: stored.showGraph ?? true,
     show: { ...DEFAULT_SHOW, ...(stored.show ?? {}) },
     highlight: { ...DEFAULT_HIGHLIGHT, ...(stored.highlight ?? {}) },
+    // Older profiles carry neither field: both graph options default to off.
+    firstParent: stored.firstParent ?? false,
+    noMerges: stored.noMerges ?? false,
   };
 }
 
@@ -367,6 +374,10 @@ interface LogState {
   showGraph: boolean;
   show: LogShowOptions;
   highlight: LogHighlightOptions;
+  /** Graph Options「Show first parent」: only the first-parent chain is walked. */
+  firstParent: boolean;
+  /** Graph Options「No merges」: hide merge rows while keeping all parents reachable. */
+  noMerges: boolean;
 
   /**
    * `▶` (2.4.2, resolved as "pause live update"): whether the log keeps following the
@@ -533,6 +544,8 @@ interface LogState {
   setMatchCase: (value: boolean) => void;
   setRegex: (value: boolean) => void;
   setShowGraph: (value: boolean) => void;
+  setFirstParent: (value: boolean) => void;
+  setNoMerges: (value: boolean) => void;
   setShowOption: <K extends keyof LogShowOptions>(key: K, value: LogShowOptions[K]) => void;
   setHighlightOption: <K extends keyof LogHighlightOptions>(key: K, value: LogHighlightOptions[K]) => void;
   setDateFrom: (value: string | null) => void;
@@ -647,6 +660,11 @@ export function filterKeyOf(filter: LogFilterDto): string {
     filter.until ?? '',
     [...(filter.paths ?? [])].sort().join(PATH_FIELD_SEP),
     filter.sort ?? '',
+    // Graph Options change the walked row set, so two filters differing only
+    // in either is a different question. Omitted (legacy DTO) reads as false,
+    // the same default the Rust `#[serde(default)]` applies.
+    filter.firstParent ? '1' : '0',
+    filter.noMerges ? '1' : '0',
   ].join(FIELD_SEP);
 }
 
@@ -733,17 +751,55 @@ export const useLogStore = create<LogState>((set, get) => ({
   setRegex: (value) => set({ regex: value }),
   setShowGraph: (value) => {
     set({ showGraph: value });
-    writeJson(OPTIONS_KEY, { showGraph: value, show: get().show, highlight: get().highlight });
+    writeJson(OPTIONS_KEY, {
+      showGraph: value,
+      show: get().show,
+      highlight: get().highlight,
+      firstParent: get().firstParent,
+      noMerges: get().noMerges,
+    });
+  },
+  setFirstParent: (value) => {
+    set({ firstParent: value });
+    writeJson(OPTIONS_KEY, {
+      showGraph: get().showGraph,
+      show: get().show,
+      highlight: get().highlight,
+      firstParent: value,
+      noMerges: get().noMerges,
+    });
+  },
+  setNoMerges: (value) => {
+    set({ noMerges: value });
+    writeJson(OPTIONS_KEY, {
+      showGraph: get().showGraph,
+      show: get().show,
+      highlight: get().highlight,
+      firstParent: get().firstParent,
+      noMerges: value,
+    });
   },
   setShowOption: (key, value) => {
     const show = { ...get().show, [key]: value };
     set({ show });
-    writeJson(OPTIONS_KEY, { showGraph: get().showGraph, show, highlight: get().highlight });
+    writeJson(OPTIONS_KEY, {
+      showGraph: get().showGraph,
+      show,
+      highlight: get().highlight,
+      firstParent: get().firstParent,
+      noMerges: get().noMerges,
+    });
   },
   setHighlightOption: (key, value) => {
     const highlight = { ...get().highlight, [key]: value };
     set({ highlight });
-    writeJson(OPTIONS_KEY, { showGraph: get().showGraph, show: get().show, highlight });
+    writeJson(OPTIONS_KEY, {
+      showGraph: get().showGraph,
+      show: get().show,
+      highlight,
+      firstParent: get().firstParent,
+      noMerges: get().noMerges,
+    });
   },
 
   setLiveUpdate: (value) => set({ liveUpdate: value }),

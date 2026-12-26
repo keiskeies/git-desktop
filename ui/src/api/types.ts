@@ -317,6 +317,16 @@ export interface LogFilterDto {
    * changing order mid-pagination would overlap or drop rows (D54).
    */
   sort?: LogSortDto;
+  /**
+   * Graph Options (DESIGN §5.1): walk only the first-parent chain (`parents[0]`
+   * of every popped commit). Defaults to false via Rust `#[serde(default)]`.
+   */
+  firstParent?: boolean;
+  /**
+   * Graph Options (DESIGN §5.1): hide merge rows (more than one parent) while
+   * keeping every parent reachable for the walk. Defaults to false.
+   */
+  noMerges?: boolean;
 }
 
 /**
@@ -4064,7 +4074,7 @@ export type RepoCommand =
   | { type: 'applyPatch'; repoId: string; request: PatchRequestDto }
   | { type: 'previewPatch'; repoId: string; request: PatchRequestDto }
   | { type: 'blame'; repoId: string; path: string; rev?: string | null }
-  | { type: 'fileHistory'; repoId: string; path: string; limit: number }
+  | { type: 'fileHistory'; repoId: string; path: string; rev?: string | null; limit: number }
   | {
       type: 'compare';
       repoId: string;

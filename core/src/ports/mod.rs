@@ -2332,7 +2332,12 @@ pub trait GitRead: Send {
         Err(GitError::not_implemented("GitRead::blame"))
     }
 
-    fn file_history(&self, _path: &RepoPath, _limit: usize) -> Result<Vec<CommitMeta>, GitError> {
+    fn file_history(
+        &self,
+        _path: &RepoPath,
+        _rev: Option<Oid>,
+        _limit: usize,
+    ) -> Result<Vec<CommitMeta>, GitError> {
         Err(GitError::not_implemented("GitRead::file_history"))
     }
 

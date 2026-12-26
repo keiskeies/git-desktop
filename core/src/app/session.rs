@@ -7297,14 +7297,35 @@ impl RepoSession {
         })
     }
 
-    pub fn file_history(&self, path: &str, limit: u32) -> Result<CommitListDto, ApiError> {
+    pub fn file_history(
+        &self,
+        path: &str,
+        rev: Option<&str>,
+        limit: u32,
+    ) -> Result<CommitListDto, ApiError> {
         let path = RepoPath::new(path).map_err(|_| ApiError::invalid_path(path))?;
+        // A revision is a single commit tip, resolved through the same read lane
+        // that serves blame and compare entries. An unknown spec is an error,
+        // never an empty history. `None` keeps the original HEAD-scoped request
+        // exactly as it was.
+        let rev = match rev {
+            Some(value) => Some(
+                self.read_with_fallback(|read| read.rev_parse(value))?
+                    .ok_or_else(|| {
+                        ApiError::new(crate::ports::E_UNKNOWN_REVISION, "revision.unknown")
+                            .with_context(value)
+                    })?,
+            ),
+            None => None,
+        };
         let limit = limit.clamp(1, crate::app::MAX_LOG_PAGE) as usize;
         // Over-fetch by one and show `limit`: neither adapter can answer "was that
         // everything?" (see [`CommitListDto::has_more`]), and the extra row is one
         // commit of walk, not one page. Same shape as [`Self::push_preview`].
         let page = bounded::Page::from_overfetch(
-            self.read_with_fallback(|read| read.file_history(&path, bounded::overfetch(limit)))?,
+            self.read_with_fallback(|read| {
+                read.file_history(&path, rev, bounded::overfetch(limit))
+            })?,
             limit,
         );
         let commits = page.items;
@@ -14528,5 +14549,60 @@ mod tests {
         let mut accepted = gated;
         accepted.set_trusted(true);
         assert!(accepted.graph_maintenance_trusted());
+    }
+
+    /// DESIGN.md 5.5: an explicit revision scopes the file-history walk without
+    /// changing the no-rev (HEAD) request, and an unknown revision is an error —
+    /// never the same empty answer as "this file has no history here".
+    #[test]
+    fn file_history_rev_scopes_the_walk_and_unknown_rev_is_an_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        init_repo(dir.path());
+        write_file(dir.path(), "a.txt", "base\n");
+        git_in(dir.path(), &["add", "-A"]);
+        git_in(dir.path(), &["commit", "-q", "-m", "base"]);
+        let base = git_out(dir.path(), &["rev-parse", "HEAD"]);
+        git_in(dir.path(), &["checkout", "-q", "-b", "feature"]);
+        write_file(dir.path(), "a.txt", "feature\n");
+        git_in(dir.path(), &["add", "-A"]);
+        git_in(dir.path(), &["commit", "-q", "-m", "feature edit"]);
+        let feature = git_out(dir.path(), &["rev-parse", "HEAD"]);
+        git_in(dir.path(), &["checkout", "-q", "main"]);
+        write_file(dir.path(), "a.txt", "main\n");
+        git_in(dir.path(), &["add", "-A"]);
+        git_in(dir.path(), &["commit", "-q", "-m", "main edit"]);
+        let main = git_out(dir.path(), &["rev-parse", "HEAD"]);
+
+        for with_gix_primary in [false, true] {
+            let session = open_session(dir.path(), with_gix_primary);
+            let ids = |list: &CommitListDto| -> Vec<String> {
+                list.commits
+                    .iter()
+                    .map(|commit| commit.id.clone())
+                    .collect()
+            };
+            assert_eq!(
+                ids(&session
+                    .file_history("a.txt", None, 10)
+                    .expect("head history")),
+                vec![main.clone(), base.clone()],
+                "no rev keeps the HEAD-scoped history (lane gix primary: {with_gix_primary})"
+            );
+            let scoped = session
+                .file_history("a.txt", Some("refs/heads/feature"), 10)
+                .expect("branch history");
+            assert_eq!(ids(&scoped), vec![feature.clone(), base.clone()]);
+            let by_oid = session
+                .file_history("a.txt", Some(&feature), 10)
+                .expect("oid history");
+            assert_eq!(ids(&by_oid), vec![feature.clone(), base.clone()]);
+            assert!(!by_oid.has_more);
+
+            let error = session
+                .file_history("a.txt", Some("refs/heads/no-such-branch"), 10)
+                .expect_err("an unknown rev must not read as an empty history");
+            assert_eq!(error.code, crate::ports::E_UNKNOWN_REVISION);
+            assert_eq!(error.message_key, "revision.unknown");
+        }
     }
 }

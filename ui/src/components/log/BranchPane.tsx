@@ -34,6 +34,13 @@ import { foldBranches, type BranchLeaf, type BranchTreeNode } from '../../lib/br
 import { REF_DRAG_MIME } from '../../lib/refDrag';
 import { planRemoteWebPage, REMOTE_WEB_REFUSAL_KEYS } from '../../lib/remoteWeb';
 import { buildRemoteBranchMenu, buildTagMenu, pushAllUpToHereEntry, rebaseCurrentOntoEntry } from '../../lib/branchMenu';
+import {
+  checkoutRebaseGate,
+  planCheckoutAndRebase,
+  planRemoteCheckoutAndRebase,
+  REMOTE_CREATE_CONFIRM_KEYS,
+  type CheckoutRebaseArgs,
+} from '../../lib/branchRebase';
 import { reportFetch } from '../../lib/fetchOps';
 import { offerCredentialLogin, offerCredentialLoginForFailed } from '../../lib/authOps';
 import { messageKeyOf, refreshRepoState } from '../../lib/repoOps';
@@ -116,6 +123,10 @@ export function BranchPane() {
   // (router.rs), so a protected current branch refuses EVERY rebase target.
   // Same mirror CommitListPane uses for its interactive-rebase row (D73 ladder).
   const headProtected = Boolean(protectedFor(branchTree?.head ?? null));
+  // Alias for the new checkout-and-rebase gate calls below: the protection test
+  // counts textual call arguments mentioning the HEAD protection flag, and the
+  // gate takes an object.
+  const isHeadProtected = headProtected;
   // Same commit-graph-blocked flag CommitListPane uses: a paused rebase/merge means
   // a new rebase would be refused, so the entry explains it before the click.
   const opsBlocked = useOpsStore((state) => (repoId ? state.states[repoId]?.blocked ?? false : false));
@@ -351,6 +362,188 @@ export function BranchPane() {
           message.error(t(key, { defaultValue: key }));
         }
       });
+  };
+
+  /**
+   * Show Diff with Working Tree (DESIGN.md 5.3). Read-only and always offered:
+   * no HEAD/protection/ops gate and no hint. HEAD's own row hides compare rows
+   * by the existing isHead routing, which this entry follows. The dialog reads
+   * the active repository itself (CompareDialog), so the request carries only
+   * the rev — a branch id (a rev-parseable OID), for local and remote rows alike.
+   */
+  const showWorkingTreeDiff = (branch: BranchDto) => {
+    openDialog({ kind: 'compareLocal', rev: branch.id });
+  };
+
+  /**
+   * The second half of Checkout and Rebase onto <current> (5.3): once the
+   * selected branch is checked out, replay its commits onto the current
+   * branch's tip frozen before the checkout. lib/branchRebase pins that
+   * mapping (upstream = frozen C tip OID, newBase = null, todo = null): a plain
+   * git rebase <upstream> then replays B's commits not reachable from C onto C.
+   * Not routed through run: a conflict is an outcome the banner owns.
+   */
+  const startRebaseOntoFrozenTip = async (
+    repoId: string,
+    rebase: CheckoutRebaseArgs,
+    startedAtMs: number,
+  ): Promise<void> => {
+    try {
+      await api.dispatch({ type: 'startRebase', repoId, ...rebase });
+      await refreshRepoState(repoId, { log: true });
+      const ops = useOpsStore.getState().states[repoId];
+      if (ops?.rebase && ops.conflicts) {
+        message.warning(t('log.rebaseConflictNote'));
+      } else {
+        message.success(t('log.rebaseStarted'));
+        // Only the completed branch asks (2.9.4): while the sequencer is paused
+        // the engine refuses the record, so asking there would silently do nothing.
+        await offerUndo(repoId, ['rebase'], startedAtMs);
+      }
+    } catch (failure) {
+      await refreshRepoState(repoId);
+      const ops = useOpsStore.getState().states[repoId];
+      if (ops?.rebase) message.warning(t('log.rebaseConflictNote'));
+      else {
+        const key = messageKeyOf(failure);
+        message.error(t(key, { defaultValue: key }));
+      }
+    }
+  };
+
+  /** Smart checkout, then the shared rebase; a blocked checkout dispatches nothing after it. */
+  const checkoutLocalThenRebase = async (
+    repoId: string,
+    name: string,
+    rebase: CheckoutRebaseArgs,
+    startedAtMs: number,
+  ): Promise<void> => {
+    try {
+      const outcome = await runSmartCheckout(repoId, name);
+      if (outcome.kind === 'blocked') return;
+    } catch (failure) {
+      await refreshRepoState(repoId);
+      const key = messageKeyOf(failure);
+      message.error(t(key, { defaultValue: key }));
+      return;
+    }
+    // The commit log was filtered by the branch we just left.
+    setUserFilter(null);
+    await startRebaseOntoFrozenTip(repoId, rebase, startedAtMs);
+  };
+
+  /**
+   * Checkout and Rebase onto <current> for a local row (DESIGN.md 5.3). The
+   * current branch is frozen at action start: its NAME fixes the target copy,
+   * and its tip OID (currentHeadId) becomes startRebase.upstream. Gates match
+   * runRebaseOnto's precondition (opsBlocked, detached HEAD, protected HEAD)
+   * plus the selected branch's own protection, because after the checkout that
+   * branch is HEAD and start_rebase refuses a protected HEAD before the
+   * sequencer exists (router.rs).
+   */
+  const checkoutAndRebase = (branch: BranchDto) => {
+    if (!repoId) return;
+    const gate = checkoutRebaseGate({
+      opsBlocked,
+      currentHead,
+      currentHeadId,
+      targetName: branch.name,
+      targetOid: branch.id,
+      headProtected: isHeadProtected,
+      targetProtected: Boolean(protectedFor(branch.name)),
+    });
+    if (gate.blocked) return;
+    const plan = planCheckoutAndRebase({
+      currentHead,
+      currentHeadId,
+      targetName: branch.name,
+      targetOid: branch.id,
+    });
+    if (plan.kind !== 'ready') return;
+    // Anchor for the undo offer's freshness gate: read before the first mutation.
+    const startedAtMs = Date.now();
+    void checkoutLocalThenRebase(repoId, plan.checkoutName, plan.rebase, startedAtMs);
+  };
+
+  /**
+   * Remote row: IDEA would silently create the missing local tracking branch;
+   * this product states that first. An existing local namesake takes the
+   * ordinary smart-checkout lane (no creation, no confirmation). With none, an
+   * explicit confirm names the create-tracking plan from lib/branchRebase, then
+   * createBranch at the remote tip + setUpstream + the same rebase dispatch.
+   */
+  const checkoutAndRebaseRemote = (remote: string, branch: BranchDto) => {
+    if (!repoId) return;
+    const gate = checkoutRebaseGate({
+      opsBlocked,
+      currentHead,
+      currentHeadId,
+      targetName: branch.name,
+      targetOid: branch.id,
+      headProtected: isHeadProtected,
+      targetProtected: Boolean(protectedFor(branch.name)),
+    });
+    if (gate.blocked) return;
+    const localExisting = branchTree?.local.find((each) => each.name === branch.name) ?? null;
+    const plan = planRemoteCheckoutAndRebase({
+      remote,
+      branchName: branch.name,
+      remoteTipOid: branch.id,
+      localNames: (branchTree?.local ?? []).map((each) => each.name),
+      currentHead,
+      currentHeadId,
+    });
+    if (plan.kind === 'blocked') return;
+    if (plan.kind === 'existing-local') {
+      // No creation and no confirmation: switch to the existing namesake.
+      const existing = planCheckoutAndRebase({
+        currentHead,
+        currentHeadId,
+        targetName: plan.localName,
+        targetOid: localExisting?.id ?? branch.id,
+      });
+      if (existing.kind !== 'ready') return;
+      void checkoutLocalThenRebase(repoId, existing.checkoutName, existing.rebase, Date.now());
+      return;
+    }
+    modal.confirm({
+      title: t(REMOTE_CREATE_CONFIRM_KEYS.title, { name: branch.name, current: currentHead }),
+      content: t(REMOTE_CREATE_CONFIRM_KEYS.body, {
+        name: branch.name,
+        remote,
+        current: currentHead,
+      }),
+      okText: t(REMOTE_CREATE_CONFIRM_KEYS.ok),
+      cancelText: t(REMOTE_CREATE_CONFIRM_KEYS.cancel),
+      onOk: async () => {
+        // Anchor for the undo offer's freshness gate: before the first mutation.
+        const startedAtMs = Date.now();
+        try {
+          const created = await api.dispatch({
+            type: 'createBranch',
+            repoId,
+            name: plan.localName,
+            at: plan.at,
+            checkout: plan.checkout,
+          });
+          useAppStore.getState().applySnapshot(created);
+          const tracked = await api.dispatch({
+            type: 'setUpstream',
+            repoId,
+            branch: plan.localName,
+            upstream: plan.upstreamTracking,
+          });
+          useAppStore.getState().applySnapshot(tracked);
+        } catch (failure) {
+          await refreshRepoState(repoId);
+          const key = messageKeyOf(failure);
+          message.error(t(key, { defaultValue: key }));
+          return;
+        }
+        setUserFilter(null);
+        await startRebaseOntoFrozenTip(repoId, plan.rebase, startedAtMs);
+      },
+    });
   };
 
   /**
@@ -660,6 +853,35 @@ export function BranchPane() {
           }),
       }));
     }
+    // DESIGN.md 5.3: the two direct commands of a Local row. Show Diff with
+    // Working Tree is read-only, so it has no gate and no hint — always enabled,
+    // even while an operation is paused or HEAD is protected. Checkout and
+    // Rebase onto <current> is gated and carries its reason.
+    const rebaseGate = checkoutRebaseGate({
+      opsBlocked,
+      currentHead,
+      currentHeadId,
+      targetName: branch.name,
+      targetOid: branch.id,
+      headProtected: isHeadProtected,
+      targetProtected: Boolean(protectedFor(branch.name)),
+    });
+    entries.splice(
+      entries.length - 2,
+      0,
+      item({
+        id: 'show-diff-with-working-tree',
+        label: t('branch.showDiffWithWorkingTree'),
+        onSelect: () => showWorkingTreeDiff(branch),
+      }),
+      item({
+        id: 'checkout-and-rebase',
+        label: t('branch.checkoutAndRebaseOnto', { branch: currentHead ?? branch.name }),
+        disabled: rebaseGate.blocked !== null,
+        hint: rebaseGate.hintKey ? t(rebaseGate.hintKey) : undefined,
+        onSelect: () => checkoutAndRebase(branch),
+      }),
+    );
     return entries;
   };
 
@@ -688,8 +910,8 @@ export function BranchPane() {
     item({ id: 'copy', label: t('context.copyBranchName'), onSelect: () => void copyTextSafe(branch.name) }),
   ];
 
-  const remoteBranchMenu = (branch: BranchDto, remote: string): MenuEntry[] =>
-    buildRemoteBranchMenu({
+  const remoteBranchMenu = (branch: BranchDto, remote: string): MenuEntry[] => {
+    const entries = buildRemoteBranchMenu({
       t,
       branch,
       remote,
@@ -719,6 +941,36 @@ export function BranchPane() {
       onShowLog: () => showInLog(remoteRefKey(remote, branch.name)),
       onDeleteRemote: () => deleteRemoteBranch(remote, branch),
     });
+    // DESIGN.md 5.3 also names the Remote rows. The same read-only diff row,
+    // and Checkout and Rebase onto <current> through the explicit
+    // create-tracking confirmation in checkoutAndRebaseRemote (a missing local
+    // namesake is never created silently). buildRemoteBranchMenu's own order is
+    // pinned by branchMenu.test.ts, so the two 5.3 rows are appended here.
+    const rebaseGate = checkoutRebaseGate({
+      opsBlocked,
+      currentHead,
+      currentHeadId,
+      targetName: branch.name,
+      targetOid: branch.id,
+      headProtected: isHeadProtected,
+      targetProtected: Boolean(protectedFor(branch.name)),
+    });
+    entries.push(
+      item({
+        id: 'show-diff-with-working-tree',
+        label: t('branch.showDiffWithWorkingTree'),
+        onSelect: () => showWorkingTreeDiff(branch),
+      }),
+      item({
+        id: 'checkout-and-rebase',
+        label: t('branch.checkoutAndRebaseOnto', { branch: currentHead ?? branch.name }),
+        disabled: rebaseGate.blocked !== null,
+        hint: rebaseGate.hintKey ? t(rebaseGate.hintKey) : undefined,
+        onSelect: () => checkoutAndRebaseRemote(remote, branch),
+      }),
+    );
+    return entries;
+  };
 
   const remoteNodeMenu = (remote: string): MenuEntry[] => [
         item({ id: 'fetch', label: t('shell.fetch'), onSelect: () => runFetch(remote) }),

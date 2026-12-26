@@ -772,6 +772,14 @@ pub struct LogFilterDto {
     /// 必须逐页同序，否则页间重叠/漏行。
     #[serde(default)]
     pub sort: LogSortDto,
+    /// Graph Options「Show first parent」: walk the first-parent chain only.
+    /// A row filter, not a sort, so it counts as active.
+    #[serde(default)]
+    pub first_parent: bool,
+    /// Graph Options「No merges」: hide commits with more than one parent while
+    /// keeping every parent reachable for the walk.
+    #[serde(default)]
+    pub no_merges: bool,
 }
 
 /// Wire form of [`crate::domain::logwalk::LogSort`]（Sort ▸，台账④）。域内枚举
@@ -816,6 +824,8 @@ impl From<&LogFilterDto> for LogFilter {
             until: dto.until,
             paths: dto.paths.clone(),
             sort: LogSort::from(dto.sort),
+            first_parent: dto.first_parent,
+            no_merges: dto.no_merges,
         }
     }
 }
@@ -4381,6 +4391,10 @@ pub enum RepoCommand {
     FileHistory {
         repo_id: String,
         path: String,
+        /// Single revision tip to walk from. Absent or null keeps the
+        /// original HEAD-scoped history (DESIGN.md 5.5).
+        #[serde(default)]
+        rev: Option<String>,
         limit: u32,
     },
     Reflog {
@@ -4855,12 +4869,16 @@ mod tests {
             until: None,
             paths: Vec::new(),
             sort: LogSortDto::Topo,
+            first_parent: true,
+            no_merges: false,
         };
         let filter: LogFilter = (&dto).into();
         assert!(filter.user.is_none());
         assert_eq!(filter.hash.as_deref(), Some("abc"));
         assert!(filter.paths.is_empty());
         assert_eq!(filter.sort, LogSort::Topo);
+        assert!(filter.first_parent);
+        assert!(!filter.no_merges);
     }
 
     #[test]
@@ -4875,6 +4893,8 @@ mod tests {
             until: Some(1_700_086_400),
             paths: vec!["src/app.rs".into(), "docs".into()],
             sort: LogSortDto::AuthorTime,
+            first_parent: false,
+            no_merges: true,
         };
         let filter: LogFilter = (&dto).into();
         assert_eq!(filter.since, Some(1_700_000_000));
@@ -4884,6 +4904,37 @@ mod tests {
             vec!["src/app.rs".to_string(), "docs".to_string()]
         );
         assert_eq!(filter.sort, LogSort::AuthorTime);
+        assert!(!filter.first_parent);
+        assert!(filter.no_merges);
+    }
+
+    /// Graph Options（§5.1）：旧 UI 不带两个字段时解析为 false；camelCase
+    /// 线上名必须准确往返，并原样透传进 domain filter。
+    #[test]
+    fn log_filter_dto_graph_options_default_false_and_roundtrip() {
+        let legacy: LogFilterDto = serde_json::from_str(r#"{"text":"a"}"#).unwrap();
+        assert!(!legacy.first_parent);
+        assert!(!legacy.no_merges);
+        let legacy_domain: LogFilter = (&legacy).into();
+        assert!(!legacy_domain.first_parent);
+        assert!(!legacy_domain.no_merges);
+        assert!(
+            legacy_domain.is_active(),
+            "the text field is the only active one"
+        );
+        let both: LogFilterDto =
+            serde_json::from_str(r#"{"firstParent":true,"noMerges":true}"#).unwrap();
+        assert!(both.first_parent);
+        assert!(both.no_merges);
+        let filter: LogFilter = (&both).into();
+        assert!(filter.first_parent);
+        assert!(filter.no_merges);
+        assert!(filter.is_active());
+        let wire = serde_json::to_value(&both).unwrap();
+        assert_eq!(wire["firstParent"], true);
+        assert_eq!(wire["noMerges"], true);
+        assert!(wire.get("first_parent").is_none());
+        assert!(wire.get("no_merges").is_none());
     }
 
     /// Sort ▸（台账④）的向后兼容合同：缺字段的旧 UI JSON 必须解析为默认档，
@@ -5136,6 +5187,46 @@ fn ignored_list_dto_reports_truncation() {
     .expect("serialize");
     assert_eq!(json["truncated"], true);
     assert_eq!(json["entries"].as_array().map(Vec::len), Some(0));
+}
+
+#[test]
+fn file_history_command_accepts_an_optional_rev_and_defaults_it_absent() {
+    let legacy: RepoCommand = serde_json::from_value(serde_json::json!({
+        "type": "fileHistory", "repoId": "r", "path": "a.txt", "limit": 10
+    }))
+    .expect("legacy fileHistory without rev");
+    assert!(matches!(
+        legacy,
+        RepoCommand::FileHistory {
+            rev: None,
+            limit: 10,
+            ..
+        }
+    ));
+
+    let scoped: RepoCommand = serde_json::from_value(serde_json::json!({
+        "type": "fileHistory",
+        "repoId": "r",
+        "path": "a.txt",
+        "rev": "refs/heads/feature",
+        "limit": 10
+    }))
+    .expect("fileHistory with rev");
+    match scoped {
+        RepoCommand::FileHistory { rev, .. } => {
+            assert_eq!(rev.as_deref(), Some("refs/heads/feature"));
+        }
+        other => panic!("unexpected command {other:?}"),
+    }
+
+    let explicit_null: RepoCommand = serde_json::from_value(serde_json::json!({
+        "type": "fileHistory", "repoId": "r", "path": "a.txt", "rev": null, "limit": 10
+    }))
+    .expect("fileHistory with null rev");
+    assert!(matches!(
+        explicit_null,
+        RepoCommand::FileHistory { rev: None, .. }
+    ));
 }
 
 #[test]

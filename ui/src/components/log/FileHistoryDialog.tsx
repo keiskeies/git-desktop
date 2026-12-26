@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App as AntApp, Button, Modal, Spin } from 'antd';
+import { App as AntApp, Button, Modal, Select, Spin } from 'antd';
 import { SwapOutlined, HistoryOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
-import type { CommitDto, RestoreOutcomeDto } from '../../api/types';
+import type { BranchTreeDto, CommitDto, RestoreOutcomeDto } from '../../api/types';
 import { api } from '../../api/commands';
 import { useAppStore } from '../../store/appStore';
 import { useDiffStore } from '../../store/diffStore';
+import { useLogStore } from '../../store/logStore';
 import { formatDateTime, shortHash } from '../../lib/format';
 import { HISTORY_PAGE_SIZE } from '../../lib/historyPage';
 import { PATH_LIST_CONFIRM_WIDTH } from '../../lib/dialogWidth';
@@ -29,6 +30,82 @@ export interface FileHistoryDialogProps {
  */
 const HEADER_ROWS = 1;
 
+/** Sentinel for the `null` rev: the dialog's Select value is always a string. */
+const CURRENT_HEAD = '';
+
+/** One choice in the file-history scope select (DESIGN.md 5.5). */
+export interface FileHistoryScopeOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * Build the scope select's options from the branch tree the log already holds:
+ * the current HEAD (sentinel, sent as no `rev`), every local and remote branch,
+ * and every tag. Values are full ref names, which git accepts as a single
+ * revision tip; nothing here can produce a range expression.
+ */
+export function fileHistoryScopeOptions(
+  tree: BranchTreeDto | null,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): FileHistoryScopeOption[] {
+  const options: FileHistoryScopeOption[] = [
+    {
+      value: CURRENT_HEAD,
+      label: tree?.head
+        ? t('fileHistory.scopeCurrentHeadNamed', { branch: tree.head })
+        : t('fileHistory.scopeCurrentHead'),
+    },
+  ];
+  if (!tree) return options;
+  for (const branch of tree.local) {
+    options.push({
+      value: `refs/heads/${branch.name}`,
+      label: t('fileHistory.scopeLocal', { name: branch.name }),
+    });
+  }
+  for (const group of tree.remotes) {
+    for (const branch of group.branches) {
+      options.push({
+        value: `refs/remotes/${group.remote}/${branch.name}`,
+        label: t('fileHistory.scopeRemote', { name: `${group.remote}/${branch.name}` }),
+      });
+    }
+  }
+  for (const tag of tree.tags) {
+    options.push({
+      value: `refs/tags/${tag.name}`,
+      label: t('fileHistory.scopeTag', { name: tag.name }),
+    });
+  }
+  return options;
+}
+
+/** The blank state a (re)opened or re-scoped history starts from. */
+export interface FileHistoryWindowReset {
+  commits: CommitDto[];
+  hasMore: boolean;
+  selected: string[];
+  error: string | null;
+  reversed: boolean;
+  restoring: boolean;
+}
+
+/**
+ * Switching scope is a new history: rows, selection, pagination, comparison
+ * direction and stale error all belong to the previous scope and must clear.
+ */
+export function resetFileHistoryWindow(): FileHistoryWindowReset {
+  return {
+    commits: [],
+    hasMore: false,
+    selected: [],
+    error: null,
+    reversed: false,
+    restoring: false,
+  };
+}
+
 /**
  * File History (DESIGN.md 2.12.5 / 2.12.6 / 2.14.2): graph-less commits for one
  * path. Shift/Ctrl-click selects up to two revisions; Compare opens one diff tab
@@ -47,6 +124,11 @@ export function FileHistoryDialog({ open, path, onClose }: FileHistoryDialogProp
   const { message, modal } = AntApp.useApp();
   const repoId = useAppStore((state) => state.activeRepoId);
   const openCommitDiff = useDiffStore((state) => state.openCommitDiff);
+  // The log already loads the branch tree; file history reuses it rather than
+  // firing a second listing for its scope select. `null` is the original
+  // HEAD-scoped request.
+  const branchTree = useLogStore((state) => state.branchTree);
+  const [scopeRev, setScopeRev] = useState<string | null>(null);
   const [commits, setCommits] = useState<CommitDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,21 +141,30 @@ export function FileHistoryDialog({ open, path, onClose }: FileHistoryDialogProp
   const [reversed, setReversed] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
+  // A scope belongs to one opening of the dialog. Closing forgets it, so the
+  // next file starts on Current HEAD again rather than a branch chosen for
+  // another file.
+  useEffect(() => {
+    if (!open) setScopeRev(null);
+  }, [open]);
+
   useEffect(() => {
     if (!open || !repoId || !path) return;
     let cancelled = false;
+    // Every fetch starts a fresh window: the previous scope's rows, its selected
+    // pair (Compare/Take would otherwise act on commits no longer listed),
+    // pagination, direction and stale error must all go. `scopeRev` is in the
+    // dependency list below, so choosing another branch runs this reset again.
+    const blank = resetFileHistoryWindow();
     setLoading(true);
-    setError(null);
-    setCommits([]);
-    setHasMore(false);
-    setSelected([]);
-    setReversed(false);
-    // A restore still in flight when the dialog was closed must not leave the
-    // next opening showing a busy button; the cancelled flag below drops its
-    // late answer instead.
-    setRestoring(false);
+    setError(blank.error);
+    setCommits(blank.commits);
+    setHasMore(blank.hasMore);
+    setSelected(blank.selected);
+    setReversed(blank.reversed);
+    setRestoring(blank.restoring);
     void api
-      .dispatch({ type: 'fileHistory', repoId, path, limit: HISTORY_PAGE_SIZE })
+      .dispatch({ type: 'fileHistory', repoId, path, rev: scopeRev, limit: HISTORY_PAGE_SIZE })
       .then((result) => {
         if (cancelled) return;
         setCommits(result.commits);
@@ -88,7 +179,7 @@ export function FileHistoryDialog({ open, path, onClose }: FileHistoryDialogProp
     return () => {
       cancelled = true;
     };
-  }, [open, repoId, path]);
+  }, [open, repoId, path, scopeRev]);
 
   const openCommit = (commit: CommitDto) => {
     if (!repoId) return;
@@ -270,6 +361,18 @@ export function FileHistoryDialog({ open, path, onClose }: FileHistoryDialogProp
     },
   });
 
+  // Scope labels follow the stored branch tree and the active UI language.
+  const scopeOptions = useMemo(
+    () => fileHistoryScopeOptions(branchTree, t),
+    [branchTree, t, i18n.language],
+  );
+  const scopeLabel =
+    scopeRev === null
+      ? branchTree?.head
+        ? t('fileHistory.scopeCurrentHeadNamed', { branch: branchTree.head })
+        : t('fileHistory.scopeCurrentHead')
+      : (scopeOptions.find((option) => option.value === scopeRev)?.label ?? scopeRev);
+
   const footer = selected.length > 0 ? (
     <div className="ag-filehistory-footer">
       {pair ? (
@@ -322,13 +425,24 @@ export function FileHistoryDialog({ open, path, onClose }: FileHistoryDialogProp
   return (
     <Modal
       open={open}
-      title={t('fileHistory.title', { path })}
+      title={t('fileHistory.title', { path, scope: scopeLabel })}
       onCancel={onClose}
       footer={footer}
       width={720}
       destroyOnHidden
       className="ag-filehistory-modal"
     >
+      <div className="ag-dialog-hint" style={{ display: 'flex', alignItems: 'center', gap: 'var(--ag-space-3)' }}>
+        <span>{t('fileHistory.scopeTitle')}</span>
+        <Select<string>
+          value={scopeRev ?? CURRENT_HEAD}
+          options={scopeOptions}
+          onChange={(value) => setScopeRev(value === CURRENT_HEAD ? null : value)}
+          aria-label={t('fileHistory.scopeLabel')}
+          style={{ minWidth: 220, maxWidth: 360 }}
+          popupMatchSelectWidth={false}
+        />
+      </div>
       <div className="ag-dialog-hint">{t('fileHistory.openHint')}</div>
       {loading ? (
         <div className="ag-dialog-loading">
@@ -337,13 +451,13 @@ export function FileHistoryDialog({ open, path, onClose }: FileHistoryDialogProp
       ) : error ? (
         <EmptyState title={t('fileHistory.failed')} hint={t(error, { defaultValue: error })} />
       ) : commits.length === 0 ? (
-        <EmptyState title={t('fileHistory.empty')} />
+        <EmptyState title={t('fileHistory.empty', { scope: scopeLabel })} />
       ) : (
         <>
           <div
             className="ag-filehistory-list"
             role="grid"
-            aria-label={t('fileHistory.title', { path })}
+            aria-label={t('fileHistory.title', { path, scope: scopeLabel })}
             {...nav.containerProps}
           >
           {/*

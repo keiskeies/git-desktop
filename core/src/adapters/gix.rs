@@ -709,22 +709,41 @@ impl GitRead for GixRepo {
         Ok(entries)
     }
 
-    /// Path-filtered history, newest first: commits reachable from HEAD whose
-    /// tree delta against their first parent for `path` is non-empty (2.9.8
-    /// File History). Comparing the tree entry — object id plus mode — is that
-    /// delta; git's TREESAME merge simplification is not applied, so a merge
-    /// commit that changes the path is listed too.
-    fn file_history(&self, path: &RepoPath, limit: usize) -> Result<Vec<CommitMeta>, GitError> {
+    /// Path-filtered history, newest first: commits reachable from `rev`
+    /// (HEAD when absent) whose tree delta against their first parent for
+    /// `path` is non-empty (2.9.8 File History). Comparing the tree entry —
+    /// object id plus mode — is that delta; git's TREESAME merge simplification
+    /// is not applied, so a merge commit that changes the path is listed too.
+    fn file_history(
+        &self,
+        path: &RepoPath,
+        rev: Option<Oid>,
+        limit: usize,
+    ) -> Result<Vec<CommitMeta>, GitError> {
         let repo = self.local();
         let mut out = Vec::new();
         if limit == 0 {
             return Ok(out);
         }
-        let Some(head) = head_id(&repo)? else {
-            return Ok(out);
+        let start = match rev {
+            Some(rev) => {
+                // rev_parse can return a tag object; a walk needs the commit it
+                // peels to, the same ^{commit} the cli rev_parse resolves.
+                let object = repo
+                    .find_object(oid_to_gix(&rev))
+                    .map_err(|_| unknown_revision(&rev))?;
+                let commit = object
+                    .peel_to_kind(gix::object::Kind::Commit)
+                    .map_err(|_| unknown_revision(&rev))?;
+                commit.id().detach()
+            }
+            None => match head_id(&repo)? {
+                Some(head) => oid_to_gix(&head),
+                None => return Ok(out),
+            },
         };
         let walk = repo
-            .rev_walk([oid_to_gix(&head)])
+            .rev_walk([start])
             .sorting(gix::traverse::commit::simple::Sorting::ByCommitTimeNewestFirst)
             .all()
             .map_err(|err| GitError::io(format!("file history walk: {err}")))?;
@@ -2744,7 +2763,7 @@ mod tests {
         let path = |value: &str| RepoPath::new(value).expect("path");
 
         let ids = |limit: usize| -> Vec<Oid> {
-            repo.file_history(&path("a.txt"), limit)
+            repo.file_history(&path("a.txt"), None, limit)
                 .expect("file history")
                 .into_iter()
                 .map(|meta| meta.id)
@@ -2759,9 +2778,59 @@ mod tests {
         let fourth = fixture.commit("delete a.txt");
         assert_eq!(ids(10), vec![fourth, third, first]);
         assert!(repo
-            .file_history(&path("never.txt"), 10)
+            .file_history(&path("never.txt"), None, 10)
             .expect("history")
             .is_empty());
+    }
+
+    #[test]
+    fn file_history_walks_from_the_requested_revision_not_head() {
+        let fixture = Fixture::new();
+        fixture.write("a.txt", "base\n");
+        let base = fixture.commit("base");
+        fixture.git(&["checkout", "-q", "-b", "feature"]);
+        fixture.write("a.txt", "feature\n");
+        let feature = fixture.commit("feature edit");
+        fixture.git(&["checkout", "-q", "main"]);
+        fixture.write("a.txt", "main\n");
+        let main = fixture.commit("main edit");
+        let repo = fixture.open();
+        let path = path("a.txt");
+
+        let ids = |rev: Option<Oid>| -> Vec<Oid> {
+            repo.file_history(&path, rev, 10)
+                .expect("file history")
+                .into_iter()
+                .map(|meta| meta.id)
+                .collect()
+        };
+        let feature_tip = repo
+            .rev_parse("refs/heads/feature")
+            .expect("rev parse")
+            .expect("feature");
+        assert_eq!(feature_tip, feature);
+        assert_eq!(
+            ids(Some(feature_tip)),
+            vec![feature, base],
+            "feature history stops at its tip"
+        );
+        assert_eq!(ids(None), vec![main, base], "absent rev still walks HEAD");
+
+        fixture.git(&["tag", "-a", "v1", "-m", "annotated"]);
+        let repo = fixture.open();
+        let tag = repo
+            .rev_parse("refs/tags/v1")
+            .expect("rev parse")
+            .expect("tag");
+        assert_eq!(
+            repo.file_history(&path, Some(tag), 10)
+                .expect("tag history")
+                .into_iter()
+                .map(|meta| meta.id)
+                .collect::<Vec<_>>(),
+            vec![main, base],
+            "an annotated tag peels to its commit before the walk"
+        );
     }
 
     #[test]
