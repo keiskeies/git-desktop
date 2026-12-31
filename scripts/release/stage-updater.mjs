@@ -14,6 +14,9 @@
 // .deb/.rpm are updated by the system package manager and .dmg is the macOS
 // disk image (the updater installs the .app.tar.gz, not the dmg), so both are
 // ignored together with the .sig sidecars themselves and every other file.
+// The AppImage bundler also leaves its downloaded tools (linuxdeploy and its
+// plugin, both *.AppImage) under `appimage/tools/`; those are skipped by path
+// before the name check, or they would be staged as artifacts with no .sig.
 //
 // macOS archive naming: the bundler writes <product>.app.tar.gz with no
 // architecture in the name (updater_bundle.rs::bundle_update_macos derives it
@@ -83,6 +86,14 @@ function kindOf(fileName) {
   return null;
 }
 
+// The AppImage bundler leaves the tools it downloaded to build the bundle
+// (linuxdeploy and its plugin, both AppImage files) in `appimage/tools/`.
+// They match kindOf('appimage') by name but are not app artifacts, so any
+// path with a `tools` segment is skipped before classification.
+function isBundlerTool(relPath) {
+  return relPath.split(/[\\/]/).slice(0, -1).some((segment) => segment.toLowerCase() === 'tools');
+}
+
 function walk(dir, found = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue;
@@ -136,7 +147,10 @@ export function stageUpdater(options) {
   const { version, productName } = readConfig(options);
   if (!VERSION_RE.test(version)) throw new StageError('version is not usable in a file name: ' + version);
 
-  const artifacts = walk(root).filter((path) => kindOf(basename(path)) !== null).sort();
+  const artifacts = walk(root)
+    .filter((path) => kindOf(basename(path)) !== null)
+    .filter((path) => !isBundlerTool(relative(root, path)))
+    .sort();
   if (artifacts.length === 0) {
     throw new StageError(
       'no updater-installable artifacts found under ' + root +
@@ -234,6 +248,10 @@ export function selfTest() {
     put('bundles-macos-aarch64/bundle/macos/git-desktop_0.1.0_aarch64.dmg');
     put('bundles-linux-x86_64/deb/git-desktop_0.1.0_amd64.deb');
     put('bundles-linux-x86_64/rpm/git-desktop-0.1.0-1.x86_64.rpm');
+    // The AppImage bundler's downloaded tools live under appimage/tools and
+    // have no .sig sidecar; they must be ignored, not treated as artifacts.
+    put('bundles-linux-x86_64/appimage/tools/linuxdeploy-07333c6-x86_64.AppImage');
+    put('bundles-linux-x86_64/appimage/tools/linuxdeploy-plugin-appimage-x86_64.AppImage');
     mkdirSync(join(download, 'bundles-macos-aarch64/bundle/macos/git-desktop.app'), { recursive: true });
     writeFileSync(join(download, 'bundles-macos-aarch64/bundle/macos/git-desktop.app/Info.plist'), 'x');
 
