@@ -48,3 +48,40 @@ public surface may still change.
   not covered by a dedicated CI job.
 - Signing, auto-update, and macOS notarization are described in `DESIGN.md` 4.11
   but are not wired in this repository.
+
+
+## [0.1.0] - 2026-12-31
+
+First public release of git-desktop, an IntelliJ IDEA-style Git desktop client.
+
+### Added
+
+- IDEA Git parity for log, rewrite, branches, goto and file history: log
+  first-parent / no-merges filters, Squash Commits / Fixup / Squash Into,
+  Show Diff with Working Tree, Checkout and Rebase onto <current>, Go to
+  Hash / Branch / Tag, and per-revision File History scope.
+- Push dialog reworked on the IDEA layout: one target row with inline remote
+  branch editing, force as a split-button drop-down (disabled on protected
+  branches), tags as an off-by-default checkbox, a direct "Push and set
+  upstream" primary action, and an expandable commit-files preview.
+- Nine-step guided tour, each step with a short body and two or three
+  concrete points naming what the highlighted surface can do.
+- Keyboard list navigation shared across panes, with the active row washed in
+  the `--ag-active-bg` colour instead of a focus ring.
+
+### Fixed
+
+- Credential-helper start-up failures are classified as
+  `E_CREDENTIAL_HELPER_FAILED` / `error.credential_helper_failed` instead of
+  an authentication failure: no login dialog is opened and the auth recovery
+  is not offered, because the dialog saves through the same broken helper
+  chain. Covers push, fetch, pull and clone.
+- The classifier requires the credential-step closing line, so an MSYS
+  `sh.exe` failure with no credential step stays `E_PUSH_FAILED`.
+
+### Known limitations
+
+- Signing, auto-update and macOS notarization are described in `DESIGN.md`
+  4.11 but are not wired in this repository; the GitHub release workflow
+  needs its repository variables and secrets configured before it can build
+  signed bundles.

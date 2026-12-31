@@ -148,6 +148,44 @@ export function alignDiff(diff: FileDiffDto, unaligned = false): AlignedDiff {
 }
 
 /**
+ * Narrowest and widest line-number gutter, in digits (IDEA rule: the number
+ * column is as wide as the file's longest line number, never than three digits,
+ * so a short file does not collapse and a 10^9-line file cannot ask for an
+ * unbounded column). The CSS token `--ag-diff-num-w` multiplies this count by
+ * one `ch` of the gutter font, which is the reason it is a digit count and not
+ * a pixel value: a font-size change moves the whole column with it.
+ */
+export const DIFF_GUTTER_MIN_DIGITS = 3;
+export const DIFF_GUTTER_MAX_DIGITS = 9;
+
+/**
+ * How many digits the line-number column of a diff must hold: the widest
+ * number on either side, across the rendered rows AND the file totals the DTO
+ * carries, so a collapsed view that only shows small hunk numbers still has
+ * room for the last line of the file. Without a DTO (bare rows) the rows alone
+ * decide.
+ */
+export function gutterDigits(
+  aligned: Pick<AlignedDiff, 'rows'>,
+  leftLines?: number | null,
+  rightLines?: number | null,
+): number {
+  let max = 0;
+  const consider = (value: number | null | undefined) => {
+    if (value === null || value === undefined || !Number.isFinite(value)) return;
+    const digits = String(Math.trunc(Math.abs(value))).length;
+    if (digits > max) max = digits;
+  };
+  for (const row of aligned.rows) {
+    consider(row.left?.line);
+    consider(row.right?.line);
+  }
+  consider(leftLines);
+  consider(rightLines);
+  return Math.min(DIFF_GUTTER_MAX_DIGITS, Math.max(DIFF_GUTTER_MIN_DIGITS, max));
+}
+
+/**
  * Per-side token cap for word highlighting (5.4). The remaining LCS is an O(n·m)
  * DP, so 600 keeps one line under ~360k cells — inside the 16.7ms frame budget
  * (DESIGN.md 5.4 性能预算 60fps) even for pathological lines; past it we fall back to

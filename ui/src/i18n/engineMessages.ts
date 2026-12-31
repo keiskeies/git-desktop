@@ -398,6 +398,14 @@ export const engineMessages = {
       // stops there.
       credential_rejected:
         'The remote refused your sign-in, or Git could not ask for a credential. Check the credential used for this host.',
+      // Diagnosis::CredentialHelperFailed (domain/errorscan.rs): git could not run the
+      // configured credential helper (measured: `git: 'credential-…' is not a git
+      // command`, `get: line 1: … command not found`, `warning: invalid credential
+      // line`, or the MSYS runtime dying on NtCreateDirectoryObject), so nothing
+      // reached the remote and no credential was sent. Distinct from
+      // error.credential_rejected: the login dialog would save through the same
+      // helper. No path is quoted: ApiError.context carries the scrubbed stderr.
+      credential_helper_failed: 'Git could not run the credential helper, so no credential was sent. Check the credential.helper setting (git config --get-all credential.helper) and that the helper can run.',
       // Diagnosis::DestinationOccupied (domain/errorscan.rs): the folder chosen to
       // receive a clone already holds something, measured as one sentence for four
       // different contents — a file, an empty subdirectory, a plain file at the
@@ -2146,6 +2154,12 @@ export const engineMessages = {
       // 的形态）。SSH 密钥被拒归 error.ssh_key_rejected；连接在任何交换前断掉归
       // error.transport_failed，所以这句只说到登录这一步为止。
       credential_rejected: '远程服务器拒绝了登录，或 Git 无法向你索要凭据，请检查该主机使用的凭据。',
+      // 同 en-US：Diagnosis::CredentialHelperFailed（domain/errorscan.rs）——git 跑不起
+      // 配置的凭据助手（实测 `git: 'credential-…' is not a git command`、`get: line 1: …
+      // command not found`、`warning: invalid credential line`，或 MSYS 运行时在
+      // NtCreateDirectoryObject 处致命退出），请求根本没到远端，也没有发送任何凭据。
+      // 与 error.credential_rejected 分开：登录对话框保存时走的是同一个助手。
+      credential_helper_failed: 'Git 无法运行凭据助手，因此没有发送凭据。请检查 credential.helper 配置（git config --get-all credential.helper），并确认该助手可以正常运行。',
       // 同 en-US：被选作克隆目标的目录里已经有东西。实测四种内容都是同一句话——目录里有
       // 文件、目录里只有空子目录、该路径上是个普通文件，以及同一 URL 早前克隆出的完整仓库
       // （均 rc 128，`.tmp/r97-cloneprobe/work`）。所以措辞只说「非空」，这是四种情形唯一
@@ -3363,6 +3377,7 @@ export const engineMessages = {
       bare_repository: "裸倉庫無法在工作臺中開啟",
       crashed: "Git 在執行該命令時意外中止，未做任何改動",
       credential_rejected: "遠端伺服器拒絕了登入，或 Git 無法向你索要憑據，請檢查該主機使用的憑據。",
+      credential_helper_failed: "Git 無法執行憑據助手，因此沒有傳送憑據。請檢查 credential.helper 設定（git config --get-all credential.helper），並確認該助手可以正常執行。",
       destination_occupied: "目標資料夾不是空的，Git 不會往裡寫入。請改選一個空資料夾。",
       disk_full: "倉庫所在的磁碟已滿，請清理出空間後重試。",
       git_failed: "git 命令執行失敗",
@@ -4103,6 +4118,7 @@ export const engineMessages = {
       bare_repository: "ベアリポジトリはワークベンチで開けません",
       crashed: "コマンド実行中に git が予期せず停止しました。何も変更されていません",
       credential_rejected: "リモートがサインインを拒否したか、git が資格情報を要求できませんでした。このホストに使っている資格情報を確認してください。",
+      credential_helper_failed: "git が資格情報ヘルパーを実行できなかったため、資格情報は送信されませんでした。credential.helper 設定（git config --get-all credential.helper）と、ヘルパーが実行できることを確認してください。",
       destination_occupied: "移動先のフォルダーが空でないため、git はそこへ書き込みません。空のフォルダーを選んでください。",
       disk_full: "このリポジトリを格納しているディスクが満杯です。空きを作って再試行してください。",
       git_failed: "git コマンドが失敗しました",
@@ -4843,6 +4859,7 @@ export const engineMessages = {
       bare_repository: "베어 저장소는 작업대에서 열 수 없습니다",
       crashed: "이 명령 실행 중 Git이 예상치 못하게 중지되었습니다. 아무것도 변경되지 않았습니다",
       credential_rejected: "원격이 로그인을 거부했거나 Git이 자격 증명을 요청하지 못했습니다. 이 호스트에 사용한 자격 증명을 확인하십시오.",
+      credential_helper_failed: "Git이 자격 증명 도우미를 실행할 수 없어 자격 증명을 보내지 않았습니다. credential.helper 설정(git config --get-all credential.helper)과 도우미가 실행되는지 확인하십시오.",
       destination_occupied: "대상 폴더가 비어 있지 않아 Git이 여기에 쓰지 않습니다. 빈 폴더를 선택하십시오.",
       disk_full: "이 저장소가 있는 디스크가 가득 찼습니다. 공간을 확보한 뒤 다시 시도하십시오.",
       git_failed: "git 명령이 실패했습니다",
@@ -5583,6 +5600,7 @@ export const engineMessages = {
       bare_repository: "Bare Repositories können in der Werkbank nicht geöffnet werden",
       crashed: "Git wurde beim Ausführen dieses Befehls unerwartet beendet; es wurde nichts geändert",
       credential_rejected: "Das Remote hat Ihre Anmeldung abgelehnt, oder Git konnte nicht nach einem Anmeldedatensatz fragen. Prüfen Sie den für diesen Host verwendeten Anmeldedatensatz.",
+      credential_helper_failed: "Git konnte den Credential Helper nicht ausführen, daher wurde kein Anmeldedatensatz gesendet. Prüfen Sie die Einstellung credential.helper (git config --get-all credential.helper) und ob sich der Helper ausführen lässt.",
       destination_occupied: "Der Zielordner ist nicht leer, daher wird Git nicht hineinschreiben. Wählen Sie einen leeren Ordner.",
       disk_full: "Der Datenträger mit diesem Repository ist voll. Geben Sie Platz frei und versuchen Sie es erneut.",
       git_failed: "Der git-Befehl ist fehlgeschlagen",
@@ -6323,6 +6341,7 @@ export const engineMessages = {
       bare_repository: "Les dépôts nus ne peuvent pas être ouverts dans le workbench",
       crashed: "Git s'est arrêté inopinément pendant l'exécution de cette commande ; rien n'a été modifié",
       credential_rejected: "Le remote a refusé votre connexion, ou Git n'a pas pu demander d'identifiant. Vérifiez l'identifiant utilisé pour cet hôte.",
+      credential_helper_failed: "Git n'a pas pu exécuter le gestionnaire d'identifiants ; aucun identifiant n'a donc été envoyé. Vérifiez le réglage credential.helper (git config --get-all credential.helper) et que le gestionnaire peut s'exécuter.",
       destination_occupied: "Le dossier de destination n'est pas vide ; Git n'y écrira donc pas. Choisissez un dossier vide.",
       disk_full: "Le disque qui héberge ce dépôt est plein. Libérez de l'espace et réessayez.",
       git_failed: "La commande git a échoué",
@@ -7063,6 +7082,7 @@ export const engineMessages = {
       bare_repository: "Los repositorios bare no pueden abrirse en el entorno de trabajo",
       crashed: "Git dejó de funcionar inesperadamente al ejecutar este comando; no se modificó nada",
       credential_rejected: "El remoto rechazó su inicio de sesión, o Git no pudo solicitar una credencial. Revise la credencial usada para este host.",
+      credential_helper_failed: "Git no pudo ejecutar el asistente de credenciales, por lo que no se envió ninguna credencial. Revise la configuración credential.helper (git config --get-all credential.helper) y que el asistente pueda ejecutarse.",
       destination_occupied: "La carpeta de destino no está vacía, por lo que Git no escribirá en ella. Elija una carpeta vacía.",
       disk_full: "El disco que contiene este repositorio está lleno. Libere espacio y vuelva a intentarlo.",
       git_failed: "El comando de git falló",
@@ -7803,6 +7823,7 @@ export const engineMessages = {
       bare_repository: "Голые (bare) репозитории нельзя открывать в рабочей области",
       crashed: "Git внезапно завершился при выполнении этой команды; ничего не изменено",
       credential_rejected: "Удалённый сервер отклонил ваш вход, или Git не смог запросить учётные данные. Проверьте учётные данные, используемые для этого хоста.",
+      credential_helper_failed: "Git не смог запустить помощник по учётным данным, поэтому учётные данные не были отправлены. Проверьте параметр credential.helper (git config --get-all credential.helper) и то, что помощник может выполняться.",
       destination_occupied: "Целевая папка не пуста, поэтому Git не будет в неё записывать. Выберите пустую папку.",
       disk_full: "Диск, на котором находится этот репозиторий, заполнен. Освободите место и повторите попытку.",
       git_failed: "Команда git завершилась с ошибкой",

@@ -1593,6 +1593,7 @@ export interface PushOptionsDto {
   forceWithLease: boolean;
   tags: TagPushMode;
   upToHere?: string | null;
+  remoteBranch?: string | null;
 }
 
 export interface PushPreviewDto {

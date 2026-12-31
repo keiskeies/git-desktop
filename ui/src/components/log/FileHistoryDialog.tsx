@@ -491,7 +491,7 @@ export function FileHistoryDialog({ open, path, onClose }: FileHistoryDialogProp
                   title={`${commit.summary} · ${commit.authorName}`}
                   {...nav.rowProps(index)}
                   // Selection and highlight are different things: aria-selected is
-                  // the compare pair the footer names, the `is-active` ring is
+                  // the compare pair the footer names, the `is-active` wash is
                   // where the arrow keys sit. The hook's default (highlight =
                   // selection) is the wrong truth here, so the host overwrites it
                   // after the spread.

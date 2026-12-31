@@ -5255,6 +5255,15 @@ impl RepoSession {
         validate_ref_name(&options.branch).map_err(|error| {
             ApiError::new("refname.invalid", error.message_key()).with_context(&options.branch)
         })?;
+        // The target is a branch name typed into the dialog: trim it, then apply
+        // the same gate the local branch gets. An empty target is an error rather
+        // than "use the default": `None` is the only spelling of "no target".
+        let remote_branch = options.remote_branch.as_deref().map(str::trim);
+        if let Some(target) = remote_branch {
+            validate_ref_name(target).map_err(|error| {
+                ApiError::new("refname.invalid", error.message_key()).with_context(target)
+            })?;
+        }
         let tags = options.tags.into();
         if options.up_to_here.is_some() && !matches!(tags, crate::ports::TagPushMode::None) {
             return Err(ApiError::new(
@@ -5270,6 +5279,7 @@ impl RepoSession {
                     commit,
                     &options.branch,
                     options.force_with_lease,
+                    remote_branch,
                 )
             }
             None => self.sync.push_with(
@@ -5278,6 +5288,7 @@ impl RepoSession {
                 options.set_upstream,
                 options.force_with_lease,
                 tags,
+                remote_branch,
             ),
         };
         match pushed {

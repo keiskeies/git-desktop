@@ -13,6 +13,12 @@
  * than pointed at nothing (2.13.5 「缺位的步骤跳过而不是指着空气」), so the list
  * may name surfaces a given window does not mount — the detached Diff pane is
  * the real case, which mounts no commit panel (DESIGN.md 缺口二).
+ *
+ * Each step's copy is a sentence plus two or three concrete points (D246): the
+ * body names what the highlighted surface is for, and `pointKeys` names the
+ * verbs, shortcuts and menus inside it. The points are the detail the IDEA Git
+ * documentation gives its readers — they are the difference between a caption
+ * and a tour. Keys, not text, so the table stays language-free for its tests.
  */
 
 /** A rectangle in viewport coordinates, as `getBoundingClientRect` reports it. */
@@ -35,15 +41,24 @@ export interface TourStep {
   readonly side: Exclude<Placement, 'center'>;
   readonly titleKey: string;
   readonly bodyKey: string;
+  /** Two or three concrete, `tour.*`-namespaced points under the body. */
+  readonly pointKeys: readonly string[];
 }
 
 /**
- * Six places, in the order a first session meets them: the way in, then left to
- * right and top to bottom across the workspace — the branch, where the work is
- * named; the commit panel, where changes are staged; the diff, where they are
- * read; the graph, where they are remembered; the status bar, where the
- * repository reports itself. Copy lives in i18n (`locales/tour.ts`) and only the
- * keys are here, because a test reads this list and must not need a language.
+ * The order a first session meets them: the way in, then left to right and top
+ * to bottom across the workspace — the branch, where the work is named; the
+ * commit panel, where changes are staged; the diff, where they are read; the
+ * graph, where they are remembered; the status bar, where the repository
+ * reports itself; then the three deeper surfaces the first six only point at
+ * (D246): the log filter bar, the commit list and the title bar's sync area.
+ *
+ * Appended, never inserted: `ai-git.tourStep` stores an index into this list,
+ * so a step added in the middle would silently move every old position to a
+ * different step. The original six keep their indices 0–5 for that reason.
+ *
+ * Copy lives in i18n (`locales/tour.ts`) and only the keys are here, because a
+ * test reads this list and must not need a language.
  */
 export const TOUR_STEPS: readonly TourStep[] = [
   {
@@ -52,6 +67,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     side: 'right',
     titleKey: 'tour.welcomeTitle',
     bodyKey: 'tour.welcomeBody',
+    pointKeys: ['tour.welcomePointOpen', 'tour.welcomePointClone', 'tour.welcomePointReplay'],
   },
   {
     id: 'branch',
@@ -59,6 +75,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     side: 'bottom',
     titleKey: 'tour.branchTitle',
     bodyKey: 'tour.branchBody',
+    pointKeys: ['tour.branchPointSwitch', 'tour.branchPointCreate', 'tour.branchPointUpstream'],
   },
   {
     id: 'commit',
@@ -66,6 +83,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     side: 'right',
     titleKey: 'tour.commitTitle',
     bodyKey: 'tour.commitBody',
+    pointKeys: ['tour.commitPointStage', 'tour.commitPointShortcut', 'tour.commitPointOptions'],
   },
   {
     id: 'diff',
@@ -73,6 +91,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     side: 'top',
     titleKey: 'tour.diffTitle',
     bodyKey: 'tour.diffBody',
+    pointKeys: ['tour.diffPointView', 'tour.diffPointBlame', 'tour.diffPointConflict'],
   },
   {
     id: 'graph',
@@ -80,6 +99,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     side: 'bottom',
     titleKey: 'tour.graphTitle',
     bodyKey: 'tour.graphBody',
+    pointKeys: ['tour.graphPointTabs', 'tour.graphPointStash', 'tour.graphPointWorktree'],
   },
   {
     id: 'status',
@@ -87,6 +107,31 @@ export const TOUR_STEPS: readonly TourStep[] = [
     side: 'top',
     titleKey: 'tour.statusTitle',
     bodyKey: 'tour.statusBody',
+    pointKeys: ['tour.statusPointCrumbs', 'tour.statusPointMenu', 'tour.statusPointConflict'],
+  },
+  {
+    id: 'logFilter',
+    anchor: '.ag-log-toolbar',
+    side: 'bottom',
+    titleKey: 'tour.logFilterTitle',
+    bodyKey: 'tour.logFilterBody',
+    pointKeys: ['tour.logFilterPointSearch', 'tour.logFilterPointNarrow', 'tour.logFilterPointShow'],
+  },
+  {
+    id: 'history',
+    anchor: '.ag-log-scroll',
+    side: 'top',
+    titleKey: 'tour.historyTitle',
+    bodyKey: 'tour.historyBody',
+    pointKeys: ['tour.historyPointInspect', 'tour.historyPointRewrite', 'tour.historyPointGate'],
+  },
+  {
+    id: 'sync',
+    anchor: '.ag-titlebar-actions',
+    side: 'bottom',
+    titleKey: 'tour.syncTitle',
+    bodyKey: 'tour.syncBody',
+    pointKeys: ['tour.syncPointFetchUpdate', 'tour.syncPointPush', 'tour.syncPointKeys'],
   },
 ];
 

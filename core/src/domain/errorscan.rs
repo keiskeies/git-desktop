@@ -40,6 +40,12 @@
 //!   [`Diagnosis::TransportFailure`] deliberately does not split auth from
 //!   network — the adapter did that, and re-deciding it here from a weaker
 //!   command-free view would contradict the adapter's codes;
+//! - one state crosses the boundary in the other direction: the credential
+//!   helper failing to run ([`credential_helper_failure`] /
+//!   [`Diagnosis::CredentialHelperFailed`]) is decided here and the adapter's
+//!   four sync classifiers consult it *before* their `AUTH_MARKERS`, because the
+//!   helper's stderr closes with the same `could not read Username …` line that
+//!   marker list reads as a refused credential;
 //! - it covers every *other* CLI failure the adapter only wraps in generic
 //!   `E_GIT_FAILED` (locks, identity, unmerged state, pathspec, hooks, …);
 //! - it adds the recovery descriptor the adapter's flat codes do not carry.
@@ -597,12 +603,44 @@ pub enum Diagnosis {
     /// Kept apart from [`Diagnosis::SshKeyRejected`] because the button leads to
     /// the credential dialog, not the SSH key picker, and from
     /// [`Diagnosis::TransportFailure`] because the connection *worked* — the
-    /// server answered 401 (see `s1_https403_authfail` for the contrast).
+    /// server answered 401 (see `s1_https403_authfail` for the contrast). From
+    /// [`Diagnosis::CredentialHelperFailed`]: that arm is git's credential helper
+    /// failing to start, which shares this arm's closing `could not read Username
+    /// …` line but is answered by rule 3c-bis ahead of 3c.
     /// The adapter's sync-lane `AUTH_MARKERS` still mint the per-command
     /// `E_*_AUTH` codes for push/fetch/pull/clone before this module is
     /// consulted; this arm is the state answer for every other command
     /// (module doc).
     CredentialRejected,
+    /// Git could not run the configured credential helper, so no credential was
+    /// sent at all. Measured (`.tmp/helperprobe169`, rc 128, all closing with
+    /// `fatal: could not read Username for 'https://example.invalid': terminal
+    /// prompts disabled`): `git: 'credential-nonexistent-thing' is not a git
+    /// command. See 'git --help'.`; `f get: line 1: f: command not found`;
+    /// `C:/nonexistent/helper.exe get: line 1: …: No such file or directory`;
+    /// `…/adir get: line 1: …: Is a directory`; `exit 1 get: line 1: exit: too
+    /// many arguments`; `warning: invalid credential line: hi get`; and the MSYS
+    /// runtime dying before the helper started — `sh (…): *** fatal error -
+    /// NtCreateDirectoryObject(\BaseNamedObjects\msys-2.0S5-…): 0xC0000022`
+    /// (the low-integrity incident this arm exists for). The closing line is the
+    /// same `could not read Username …: terminal prompts disabled` rule 3c reads,
+    /// so rule 3c-bis runs strictly ahead of 3c: the helper lines are the
+    /// producer, and answering them with the login dialog would send the user to
+    /// a credential form whose save path goes through the same broken helper.
+    /// The closing line is also the gate: the MSYS fatal line alone does not
+    /// prove a credential helper was involved. On this machine the repository
+    /// directory once carried a Low integrity label, which made every Rust test
+    /// process run at low integrity; the MSYS runtime then dies the same way for
+    /// any spawn, including git's own `sh.exe` starting a local
+    /// `git-receive-pack` (closing with `Could not read from remote repository`,
+    /// no credential step). That block stays `E_PUSH_FAILED`. The label was
+    /// raised to Medium, but the gate stays: only the credential-step closer
+    /// makes the helper the producer.
+    /// Kept apart from [`Diagnosis::CredentialRejected`] because the remote was
+    /// never asked: the credential step itself failed. The adapter's sync-lane
+    /// `AUTH_MARKERS` still mint `E_*_AUTH` unless the sync classifiers consult
+    /// [`credential_helper_failure`] first — they do, ahead of every marker list.
+    CredentialHelperFailed,
     /// The remote or path a command named is not a repository. Measured five
     /// shapes, all rc 128, in `.tmp/r97-cloneprobe/work` and `.tmp/r97-http404`
     /// (git 2.56.0.windows.2, `LC_ALL=C`) across three wordings: an absolute path
@@ -894,6 +932,7 @@ impl Diagnosis {
             Self::HostKeyUnverified => "error.host_key_unverified",
             Self::SshKeyRejected => "error.ssh_key_rejected",
             Self::CredentialRejected => "error.credential_rejected",
+            Self::CredentialHelperFailed => "error.credential_helper_failed",
             Self::SourceNotARepository => "error.source_not_a_repository",
             Self::DestinationOccupied => "error.destination_occupied",
             Self::ObjectCorrupt => "error.object_corrupt",
@@ -945,6 +984,7 @@ impl Diagnosis {
             Self::HostKeyUnverified => crate::ports::E_HOST_KEY_UNVERIFIED,
             Self::SshKeyRejected => crate::ports::E_SSH_KEY_REJECTED,
             Self::CredentialRejected => crate::ports::E_CREDENTIAL_REJECTED,
+            Self::CredentialHelperFailed => crate::ports::E_CREDENTIAL_HELPER_FAILED,
             Self::SourceNotARepository => crate::ports::E_SOURCE_NOT_A_REPOSITORY,
             Self::DestinationOccupied => crate::ports::E_DESTINATION_OCCUPIED,
             Self::ObjectCorrupt => crate::ports::E_OBJECT_CORRUPT,
@@ -984,6 +1024,12 @@ impl Diagnosis {
             // Same button as the SSH key refusal — the state says "the credential
             // step failed", the dialog owns which credential surface to open.
             Self::CredentialRejected => Recovery::RetryWithAuthentication,
+            // No button: the login dialog this app could open saves through the
+            // same helper chain that just failed to run, and no automatic fix can
+            // edit the user's `credential.helper` setting without guessing which
+            // one they meant. The message names the check; `git config --get-all
+            // credential.helper` is the user's command, not ours.
+            Self::CredentialHelperFailed => Recovery::NoSafeAction,
             Self::LfsUnavailable => Recovery::InstallLfs,
             // DESIGN.md 2.10.4's 签名失败 row, reached from the *system-git* lane (the
             // libgit2 signing lane attaches the same arm from its own, far finer,
@@ -1074,6 +1120,73 @@ pub(crate) fn clip(text: &str) -> String {
         end -= 1;
     }
     text[..end].to_string()
+}
+
+/// Whether one lowercased, credential-scrubbed stderr block says git could not
+/// *get* the credential step running — as opposed to the remote refusing a
+/// credential ([`Diagnosis::CredentialRejected`]).
+///
+/// Measured in `.tmp/helperprobe169` (git 2.56.0.windows.2, `LC_ALL=C`,
+/// `GIT_TERMINAL_PROMPT=0`, `git credential fill` with a broken
+/// `credential.helper`): every shape closes with the same
+/// `fatal: could not read Username for '…': terminal prompts disabled` line the
+/// refused-credential lane matches, so the difference is the line(s) *above*
+/// it. Four families were captured:
+/// - the helper is not a git subcommand (`credential.helper=nonexistent-thing`,
+///   including a path that is not executable):
+///   `git: 'credential-nonexistent-thing' is not a git command. See 'git --help'.`
+/// - the helper reached the shell but its first command failed: a bare
+///   `credential.helper=!f` gives `f get: line 1: f: command not found`, a
+///   nonexistent path gives `<path> get: line 1: <path>: No such file or
+///   directory`, a directory gives `…: Is a directory`, and `!exit 1` gives
+///   `exit 1 get: line 1: exit: too many arguments`. The ` get: line 1: ` slice
+///   is the shell's own report for the `credential-helper-get` script, so it
+///   cannot match the `bash: line 1: /dev/tty` of the `s1_https401_notty`
+///   refusal, which stays `CredentialRejected`.
+/// - the helper ran but printed something the credential protocol cannot parse:
+///   `warning: invalid credential line: hi get` (also what a non-executable file
+///   or a script echoing junk produces).
+/// - the MSYS runtime died before the helper started (the low-integrity incident
+///   that motivated this arm): `sh (…): *** fatal error -
+///   NtCreateDirectoryObject(\BaseNamedObjects\msys-2.0S5-…): 0xC0000022`.
+///
+/// Deliberately *not* matched: a helper whose exit status is the only signal
+/// (`!false`, `!true`, a script ending `exit 3`) prints nothing but the closing
+/// fatal line, so it is indistinguishable from an ordinary refused credential
+/// and stays on rule 3c's arm — a wrong-but-confident classifier is worse than
+/// an imprecise one. The localized GCM warnings (`manager` on an unreachable
+/// host) are not matchable by English needles either and stay unclassified.
+///
+/// Every family is only a helper failure when the block actually stops at the
+/// credential step (the closing `could not read Username` / `could not read
+/// Password` / `terminal prompts disabled` / `authentication failed` line is
+/// present). The MSYS fatal line alone is not enough: when this repository
+/// directory carried a Low integrity label, every test process ran at low
+/// integrity and the MSYS runtime died the same way for any spawn — including
+/// git's own `sh.exe` starting a local `git-receive-pack`, which printed the
+/// identical `*** fatal error - NtCreateDirectoryObject(…)` line followed by
+/// `fatal: Could not read from remote repository.` with no credential helper
+/// involved. That block must stay a plain push failure
+/// (`push_to_unreachable_remote_is_a_plain_failure`); the label was raised to
+/// Medium, and the credential-step gate stays as the honest test of who failed.
+pub fn credential_helper_failure(stderr_lower: &str) -> bool {
+    let msys_fatal = stderr_lower.contains("*** fatal error - ")
+        && (stderr_lower.contains("ntcreatedirectoryobject(")
+            || (stderr_lower.contains("msys-2.0") && stderr_lower.contains("0xc0000022")));
+    let helper_not_a_command =
+        stderr_lower.contains("git: 'credential-") && stderr_lower.contains("is not a git command");
+    let shell_slice_failed = stderr_lower.contains(" get: line 1: ")
+        && (stderr_lower.contains("no such file or directory")
+            || stderr_lower.contains("command not found")
+            || stderr_lower.contains("too many arguments")
+            || stderr_lower.contains("is a directory"));
+    let invalid_protocol_output = stderr_lower.contains("warning: invalid credential line:");
+    let credential_step = stderr_lower.contains("could not read username")
+        || stderr_lower.contains("could not read password")
+        || stderr_lower.contains("terminal prompts disabled")
+        || stderr_lower.contains("authentication failed");
+    credential_step
+        && (msys_fatal || helper_not_a_command || shell_slice_failed || invalid_protocol_output)
 }
 
 /// One push refusal, recognised through the same ladder as [`classify`], without
@@ -1345,6 +1458,20 @@ pub fn classify(failure: &GitFailure<'_>) -> Diagnosis {
         return Diagnosis::SshKeyRejected;
     }
 
+    // 3c-bis. Git could not run the credential helper, strictly ahead of 3c:
+    //     every measured helper failure (`credential_helper_failure` documents
+    //     the four families) closes with the same `fatal: could not read
+    //     Username for '…': terminal prompts disabled` line 3c matches, and the
+    //     helper's own diagnostic sits above it. Run 3c first and a helper that
+    //     could not start is reported as a refused credential, which sends the
+    //     user to a login dialog whose save path goes through that same helper —
+    //     the incident this arm exists for. The ` get: line 1: ` needle is the
+    //     shell's report for `credential-helper-get`, so it cannot catch the
+    //     `bash: line 1: /dev/tty` of `s1_https401_notty`, which stays 3c.
+    if credential_helper_failure(&lower) {
+        return Diagnosis::CredentialHelperFailed;
+    }
+
     // 3c. HTTPS credential refusal, with the same correctness requirement as 3b:
     //     `s1_https401_notty` ends with `fatal: could not read Username for
     //     'https://…': No such file or directory` — rule 13's marker. Run below 13
@@ -1357,7 +1484,9 @@ pub fn classify(failure: &GitFailure<'_>) -> Diagnosis {
     //     line is `unable to access …: The requested URL returned error: 403`), so
     //     an HTTP-level refusal stays rule 20's TransportFailure — measured, not
     //     assumed. Below rules 3/3b by disjointness (no measured HTTPS block
-    //     contains the host-key or publickey text); the adapter's sync-lane
+    //     contains the host-key or publickey text), and strictly below 3c-bis:
+    //     a helper that could not run shares this rule's closing line and is the
+    //     distinct state `CredentialHelperFailed` names. The adapter's sync-lane
     //     AUTH_MARKERS still mint `E_*_AUTH` for push/fetch/pull/clone first
     //     (module doc), so on those commands this arm is a backstop, and on every
     //     other command it is the only credential answer there is.
@@ -2162,6 +2291,64 @@ mod tests {
         assert_eq!(d.error_code(), "E_SSH_KEY_REJECTED");
         assert_eq!(d.recovery(), Recovery::RetryWithAuthentication);
         assert_ne!(d, Diagnosis::WriteBlocked);
+    }
+
+    #[test]
+    fn credential_helper_failures_are_their_own_arm_ahead_of_credential_rejected() {
+        // Measured in `.tmp/helperprobe169` (git 2.56.0.windows.2, `LC_ALL=C`,
+        // `GIT_TERMINAL_PROMPT=0`, `git credential fill` with a broken
+        // `credential.helper`). Every block closes with the same
+        // `fatal: could not read Username …: terminal prompts disabled` line that
+        // rule 3c reads; the helper's own line above it is the difference.
+        let close = "fatal: could not read Username for 'https://example.invalid': terminal prompts disabled\n";
+        let shapes = [
+            format!("git: 'credential-nonexistent-thing' is not a git command. See 'git --help'.\n{close}"),
+            format!("f get: line 1: f: command not found\n{close}"),
+            format!("C:/nonexistent/helper.exe get: line 1: C:/nonexistent/helper.exe: No such file or directory\n{close}"),
+            format!("C:/Program Files/Git/nonexistent/helper.sh get: line 1: C:/Program: No such file or directory\n{close}"),
+            format!("C:/x/adir get: line 1: C:/x/adir: Is a directory\n{close}"),
+            format!("exit 1 get: line 1: exit: too many arguments\n{close}"),
+            format!("warning: invalid credential line: hi get\n{close}"),
+            // Low-integrity incident: the MSYS runtime died before the helper.
+            format!("sh (47864) C:\\Program Files\\Git\\usr\\bin\\sh.exe: *** fatal error - NtCreateDirectoryObject(\\BaseNamedObjects\\msys-2.0S5-1888ae32e00d56aa): 0xC0000022\n{close}"),
+        ];
+        for stderr in &shapes {
+            let d = classify(&failure(128, stderr));
+            assert_eq!(d, Diagnosis::CredentialHelperFailed, "for {stderr:?}");
+            assert_eq!(d.message_key(), "error.credential_helper_failed");
+            assert_eq!(d.error_code(), "E_CREDENTIAL_HELPER_FAILED");
+            assert_eq!(d.recovery(), Recovery::NoSafeAction);
+            // Never the arm that opens the login dialog, and never a path problem
+            // (the `No such file or directory` tail is rule 13's marker).
+            assert_ne!(d, Diagnosis::CredentialRejected);
+            assert_ne!(d, Diagnosis::WriteBlocked);
+        }
+        // Negative controls: the refused-credential shapes keep rule 3c, including
+        // `s1_https401_notty`, whose `bash: line 1: /dev/tty` line must not be
+        // caught by the ` get: line 1: ` needle.
+        let notty = "Cloning into 's1_c3'...\nbash: line 1: /dev/tty: No such device or address\nerror: failed to execute prompt script (exit code 1)\nfatal: could not read Username for 'https://127.0.0.1:18443': No such file or directory\n";
+        let authfail =
+            "remote: nope\nfatal: Authentication failed for 'https://127.0.0.1:18443/x.git/'\n";
+        let noprompt = "Cloning into 's1_c2'...\nfatal: could not read Username for 'https://127.0.0.1:18443': terminal prompts disabled\n";
+        for stderr in [notty, authfail, noprompt] {
+            let d = classify(&failure(128, stderr));
+            assert_eq!(d, Diagnosis::CredentialRejected, "for {stderr:?}");
+            assert_eq!(d.recovery(), Recovery::RetryWithAuthentication);
+        }
+        // A helper killed only by its exit status (`!false`, a script ending
+        // `exit 3`) prints nothing but the closing fatal line and cannot be told
+        // apart from a refused credential — it stays 3c rather than guessing.
+        assert_eq!(
+            classify(&failure(128, close)),
+            Diagnosis::CredentialRejected
+        );
+        assert!(!credential_helper_failure(&notty.to_lowercase()));
+        // The MSYS fatal line alone is not enough: at low integrity (this repo
+        // directory once carried a Low label) sh.exe dies for any spawn,
+        // including git's own receive-pack, whose block ends at `Could not read
+        // from remote repository` with no credential step.
+        let receive_pack = "      0 [main] sh (54340) C:\\Program Files\\Git\\usr\\bin\\sh.exe: *** fatal error - NtCreateDirectoryObject(\\BaseNamedObjects\\msys-2.0S5-1888ae32e00d56aa): 0xC0000022\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n";
+        assert!(!credential_helper_failure(&receive_pack.to_lowercase()));
     }
 
     #[test]
@@ -3236,6 +3423,7 @@ mod tests {
             Diagnosis::HostKeyUnverified,
             Diagnosis::SshKeyRejected,
             Diagnosis::CredentialRejected,
+            Diagnosis::CredentialHelperFailed,
             Diagnosis::SourceNotARepository,
             Diagnosis::DestinationOccupied,
             Diagnosis::ObjectCorrupt,
@@ -3372,6 +3560,7 @@ mod tests {
             Diagnosis::HostKeyUnverified,
             Diagnosis::SshKeyRejected,
             Diagnosis::CredentialRejected,
+            Diagnosis::CredentialHelperFailed,
             Diagnosis::SourceNotARepository,
             Diagnosis::DestinationOccupied,
             Diagnosis::ObjectCorrupt,

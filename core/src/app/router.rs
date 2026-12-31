@@ -4137,7 +4137,17 @@ impl RepoRouter {
 
     pub fn push(&self, repo_id: &str, options: PushOptionsDto) -> Result<PushResultDto, ApiError> {
         if options.force_with_lease {
+            // An explicit target is a branch this force push will rewrite too:
+            // guarding only the local source name would let a protected target
+            // be force-pushed from an unprotected source branch. Trim the same
+            // way the session does so leading/trailing spaces cannot dodge the
+            // pattern check.
             self.ensure_branch_writable(repo_id, &options.branch)?;
+            if let Some(target) = options.remote_branch.as_deref().map(str::trim) {
+                if target != options.branch {
+                    self.ensure_branch_writable(repo_id, target)?;
+                }
+            }
         }
         let result = self.run_job(Some(repo_id), "push", "job.push", true, |job| {
             self.with_armed_session(repo_id, job, |session| session.push(options))

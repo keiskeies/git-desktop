@@ -1247,7 +1247,7 @@ export function BranchPane() {
   /**
    * The tree's keyboard contract (DESIGN.md 2.4.1): ONE Tab stop on the scrolling
    * container, `aria-activedescendant` naming the row the arrow keys are on, and
-   * the shared inset ring from styles/list-nav.css as the visible half of it.
+   * the shared `--ag-active-bg` wash from styles/list-nav.css as the visible half of it.
    *
    * Every key ends by pressing the row's own button (`.click()`), never by
    * re-deriving what the row does: a second copy of 「收窄到该 ref」 / 「折叠这一组」

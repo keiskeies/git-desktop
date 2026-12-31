@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Checkbox } from 'antd';
 import { lineKey, modifiersFromEvent } from '../../lib/lineSelect';
@@ -9,6 +9,7 @@ import { LineContent } from './LineContent';
 
 export function UnifiedView({
   aligned,
+  numDigits,
   settings,
   excluded,
   onToggleInclude,
@@ -64,7 +65,7 @@ export function UnifiedView({
             : undefined
         }
       >
-        {line}
+        <span className="ag-gutter-num">{line}</span>
       </span>
     );
   };
@@ -115,7 +116,9 @@ export function UnifiedView({
             onCopyHash={onCopyBlameHash}
           />
           <span className="ag-marker" />
-          <span className="ag-gutter">{row.right.line ?? row.left.line ?? ''}</span>
+          <span className="ag-gutter">
+            <span className="ag-gutter-num">{row.right.line ?? row.left.line ?? ''}</span>
+          </span>
           <span className="ag-code">
             <LineContent
               text={row.right.text}
@@ -284,6 +287,7 @@ export function UnifiedView({
       ]
         .filter(Boolean)
         .join(' ')}
+      style={{ '--ag-diff-num-digits': numDigits } as CSSProperties}
       tabIndex={0}
     >
       {blocks}

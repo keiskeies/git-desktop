@@ -487,7 +487,6 @@ button:disabled {
 .ag-sync-btn:hover:not(:disabled),
 .ag-toolbar-text-btn:hover {
   background: var(--ag-hover-bg);
-  border-color: var(--ag-border);
 }
 .ag-branch-button {
   color: var(--ag-chrome-text-strong);
@@ -1050,6 +1049,18 @@ body.ag-resizing-row * {
   position: relative;
   padding: var(--ag-space-1) var(--ag-space-2);
 }
+/* This tree does not use `data-ag-row-nav` (it keeps its own key handling), so
+   the container focus rule has to be repeated here. While a row is highlighted
+   the wash is the only answer to "where is the keyboard"; with no row to point
+   at (empty/failed tree) the outline comes back so the tab stop stays visible
+   (D244, same contract as list-nav.css). */
+.ag-change-tree:focus-visible[aria-activedescendant] {
+  outline: none;
+}
+.ag-change-tree:focus-visible:not([aria-activedescendant]) {
+  outline: var(--ag-focus-width) solid var(--ag-focus-ring);
+  outline-offset: -2px;
+}
 .ag-tree-virtual {
   position: relative;
 }
@@ -1078,21 +1089,23 @@ body.ag-resizing-row * {
    checkbox state, i.e. membership in the commit scope, while `is-active` is only
    "the arrow keys are here". Rendering them with the same background would make
    navigation look like staging — the exact confusion the Space-only-stages rule
-   exists to prevent. An inset ring rather than a box shadow or border: rows are
-   `--ag-change-row-h` tall with no spare vertical room, and a border would change
-   the row height the virtualizer estimates. Same token as the global
-   `:focus-visible` ring, so "where the keyboard is" has one colour in this app. */
-.ag-change-row.is-active {
-  box-shadow: inset 0 0 0 var(--ag-focus-width) var(--ag-focus-ring);
+   exists to prevent. Since D244 the marker is the `--ag-active-bg` wash, not a
+   2px inset ring: it fills the row's own background channel (no border, no
+   geometry change, so the virtualizer's `--ag-change-row-h` stays exact) and is
+   weaker than the selected fill. `:not(.is-selected)` keeps the wash off a
+   staged row: a selected row keeps its own fill and left accent bar, and
+   navigation over it changes only type-ahead position, not the staging state. */
+.ag-change-row.is-active:not(.is-selected) {
+  background-color: var(--ag-active-bg);
 }
 /* Selection shape (design doc §3.12 / §5.6 形状分工): selected = left accent bar
-   + tinted fill + checkbox state; keyboard focus = the 2px inset ring above.
-   The bar is a background-image and the focus marker stays a box-shadow, so the
-   two are independent channels: a row that is both keeps both marks and neither
-   overwrites the other. `background-color` plus `background-image` (not the
-   `background` shorthand) is deliberate: the shorthand would reset the bar,
-   and this rule must still paint it on a hovered selected row (the hover rule
-   above sets `background`). */
+   + tinted fill + checkbox state; keyboard focus = the `--ag-active-bg` wash
+   above (not the selected fill). The bar is a background-image and the fill is
+   `background-color`, so a row that is both keeps the selected marks and never
+   stacks a second wash over the reviewed selected fill. `background-color` plus
+   `background-image` (not the `background` shorthand) is deliberate: the
+   shorthand would reset the bar, and this rule must still paint it on a hovered
+   selected row (the hover rule above sets `background`). */
 .ag-change-row.is-selected {
   background-color: var(--ag-selected-bg);
   background-image: linear-gradient(
@@ -1526,7 +1539,7 @@ body.ag-resizing-row * {
 }
 .ag-diff-tab.is-active {
   background: var(--ag-tab-active-bg);
-  border-color: var(--ag-tab-active-border);
+  border-color: transparent;
   color: var(--ag-tab-active-text);
 }
 .ag-diff-tab-label {
@@ -2068,6 +2081,20 @@ body.ag-resizing-row * {
 .ag-sbs-pane {
   flex: 1 1 0;
   min-width: 0;
+  /* ONE shared column for every row. The rows are flex rows whose sticky line
+     numbers pin to the pane's right edge (left pane) or left edge (right
+     pane); sticky is clamped to its containing block, i.e. the row box. A
+     per-row `width: max-content` made every short row its own narrow box, so
+     scrolling horizontally pushed its gutter back and the numbers staggered
+     out of column. A single grid track — the widest row's max-content, never
+     narrower than the pane — makes every row the SAME width, so the gutters
+     stay in one column at any scrollLeft. */
+  display: grid;
+  /* minmax(max-content, 1fr) = the widest row's width, and at least the pane
+     (a bare `minmax(100%, max-content)` has max < min and collapses to the
+     fixed 100% track, killing horizontal scroll entirely). */
+  grid-template-columns: minmax(max-content, 1fr);
+  align-content: start;
   overflow-y: auto;
   /* `scroll` and not `auto`: the bottom track stays reserved even in the pane
      that fits, so both client heights match to the pixel. Without it the pane
@@ -2123,7 +2150,9 @@ body.ag-resizing-row * {
   height: var(--ag-diff-row-h);
 }
 .ag-sbs-pane .ag-sbs-cell {
-  width: max-content;
+  /* Stretch to the pane's single grid column (do not shrink-wrap here: that
+     was the clamp that misplaced the sticky gutter mid-scroll). */
+  width: auto;
   min-width: 100%;
 }
 /* The flex equivalent of the grid's `minmax(max-content, 1fr)`: grow to fill a
@@ -2486,14 +2515,14 @@ body.ag-resizing-row * {
 
 .ag-unified-row {
   display: grid;
-  grid-template-columns: 24px 24px minmax(max-content, 1fr);
+  grid-template-columns: 24px var(--ag-diff-num-w) minmax(max-content, 1fr);
   width: max-content;
   min-width: 100%;
   min-height: var(--ag-diff-row-h);
   line-height: var(--ag-diff-row-h);
 }
 .ag-diff-view.is-wrap .ag-unified-row {
-  grid-template-columns: 24px 24px minmax(0, 1fr);
+  grid-template-columns: 24px var(--ag-diff-num-w) minmax(0, 1fr);
   width: 100%;
 }
 .ag-diff-view.is-no-lines .ag-unified-row {
@@ -2509,6 +2538,8 @@ body.ag-resizing-row * {
   position: sticky;
   left: 24px;
   z-index: var(--ag-z-sticky);
+  width: var(--ag-diff-num-w);
+  box-sizing: border-box;
 }
 .ag-unified-row .ag-marker {
   position: sticky;
@@ -2580,7 +2611,7 @@ body.ag-resizing-row * {
 .ag-gitlog-tab.is-active {
   color: var(--ag-text-primary);
   background: var(--ag-pill-bg);
-  border-color: var(--ag-border);
+  border-color: transparent;
 }
 .ag-gitlog-body {
   flex: 1;
@@ -2784,7 +2815,8 @@ body.ag-resizing-row * {
   background: var(--ag-hover-bg);
 }
 .ag-branch-folder-title.is-active {
-  background: var(--ag-hover-bg);
+  /* The keyboard wash comes from list-nav.css (`--ag-active-bg`, D244); only the
+     label colour is the folder's own. */
   color: var(--ag-text-primary);
 }
 /* Indentation composes through the DOM instead of a depth variable: each level
@@ -2958,11 +2990,11 @@ body.ag-resizing-row * {
   background: var(--ag-hover-bg);
 }
 .ag-toggle-btn.is-active {
-  /* Text + fill together: the label and the 16% wash. The border is fill-family
-     (it outlines the tinted control as one painted unit), so only the glyph
-     rides --ag-accent-text here. */
+  /* Text + fill together: the label and the 16% wash. No border (D244): the
+     fill alone marks the on state, as it does for the other active tabs and
+     toggles; the glyph rides --ag-accent-text. */
   color: var(--ag-accent-text);
-  border-color: var(--ag-accent-fill);
+  border-color: transparent;
   background: color-mix(in srgb, var(--ag-accent) 16%, transparent);
 }
 /* The search field's own modes (D172). Inside the suffix they read as part of
@@ -3053,12 +3085,12 @@ body.ag-resizing-row * {
   outline-offset: 1px;
 }
 /* A filter that is narrowing the list says so in the bar, not only in its panel
- * (D172): the same accent tint + hairline the `.*` / `Cc` toggles use, because
- * both answer "is this control changing the answer?" — and the value beside the
- * label says to what (D177). */
+ * (D172): the same accent tint the `.*` / `Cc` toggles use, because both answer
+ * "is this control changing the answer?" — and the value beside the label says
+ * to what (D177). The accent border is gone (D244): the fill alone is the state. */
 .ag-toolbar-text-btn.is-active {
   color: var(--ag-accent-text);
-  border-color: var(--ag-accent-fill);
+  border-color: transparent;
   background: color-mix(in srgb, var(--ag-accent) 16%, transparent);
 }
 .ag-log-count {
@@ -4248,10 +4280,9 @@ body.ag-resizing-row * {
 }
 
 .ag-option-row.is-checked {
+  /* The tint alone is the state; no accent border (D244). The checked option
+     box below still carries the solid accent fill. */
   background: var(--ag-selected-bg);
-  /* Border role, fill-family: the outline closes the tinted selected row into
-     one painted unit (same judgement as .ag-toggle-btn.is-active above). */
-  border-color: var(--ag-accent-fill);
 }
 
 .ag-option-row.is-disabled {
@@ -5899,6 +5930,15 @@ textarea.ag-settings-textarea {
 
 .ag-diff-view {
   --ag-blame-col: 0px;
+  /* `--ag-diff-num-digits` is written inline on this root per diff (see
+     lib/diffLayout.ts `gutterDigits`). Custom properties substitute where they
+     are DECLARED, so the width chain has to be re-declared here — otherwise
+     the `:root` copy would have baked the 3-digit fallback before the inline
+     digit count existed. The formula itself lives in tokens.css; this only
+     rebinds the same three custom properties on the view root. */
+  --ag-diff-num-w: calc(var(--ag-diff-num-digits) * var(--ag-diff-digit-advance) * var(--ag-font-size-gutter) + var(--ag-space-1));
+  --ag-diff-left-gutter-w: calc(var(--ag-diff-num-w) + var(--ag-band-adopt-size));
+  --ag-diff-right-gutter-w: calc(var(--ag-diff-num-w) + var(--ag-band-check-size) + var(--ag-space-1));
 }
 .ag-diff-view.is-blame {
   --ag-blame-col: 168px;
@@ -5956,33 +5996,14 @@ textarea.ag-settings-textarea {
   );
 }
 
-.ag-sbs-row {
-  grid-template-columns: var(--ag-blame-col) 24px 24px minmax(max-content, 1fr) var(--ag-band-w) 24px 24px minmax(max-content, 1fr);
-}
-.ag-diff-view.is-wrap .ag-sbs-row {
-  grid-template-columns: var(--ag-blame-col) 24px 24px minmax(0, 1fr) var(--ag-band-w) 24px 24px minmax(0, 1fr);
-}
-.ag-diff-view.is-no-lines .ag-sbs-row {
-  grid-template-columns: var(--ag-blame-col) 24px minmax(max-content, 1fr) var(--ag-band-w) 24px minmax(max-content, 1fr);
-}
-.ag-diff-view.is-no-lines.is-wrap .ag-sbs-row {
-  grid-template-columns: var(--ag-blame-col) 24px minmax(0, 1fr) var(--ag-band-w) 24px minmax(0, 1fr);
-}
-.ag-diff-view.is-no-lines .ag-sbs-row > .ag-marker {
-  left: var(--ag-blame-col);
-}
-.ag-sbs-row .ag-gutter-left {
-  left: var(--ag-blame-col);
-}
-.ag-sbs-row > .ag-marker {
-  left: calc(var(--ag-blame-col) + 24px);
-}
-
+/* The unified rows keep the blame-aware column template here because their
+   base rule (above) predates the blame gutter: the DOM emits blame | marker |
+   gutter | code, so the first track has to be `--ag-blame-col`. */
 .ag-unified-row {
-  grid-template-columns: var(--ag-blame-col) 24px 24px minmax(max-content, 1fr);
+  grid-template-columns: var(--ag-blame-col) 24px var(--ag-diff-num-w) minmax(max-content, 1fr);
 }
 .ag-diff-view.is-wrap .ag-unified-row {
-  grid-template-columns: var(--ag-blame-col) 24px 24px minmax(0, 1fr);
+  grid-template-columns: var(--ag-blame-col) 24px var(--ag-diff-num-w) minmax(0, 1fr);
 }
 .ag-diff-view.is-no-lines .ag-unified-row {
   grid-template-columns: var(--ag-blame-col) 24px minmax(max-content, 1fr);
@@ -5999,6 +6020,7 @@ textarea.ag-settings-textarea {
 .ag-unified-row .ag-gutter {
   left: calc(var(--ag-blame-col) + 24px);
 }
+
 
 .ag-console-output {
   max-height: 360px;
@@ -7075,11 +7097,11 @@ textarea.ag-settings-textarea {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Split panes: .ag-sbs-cell gives the flex row and the fixed height; the
-   pane's width rules (max-content / min-width:100%) come from the very same
-   selector the real cells use, so placeholder and row scroll-width agree. */
+/* Split panes: the placeholder is a grid item like every real row — it must
+   stretch to the pane's single shared column instead of shrink-wrapping, or
+   its sticky-free width would disagree with the rows around it. */
 .ag-sbs-cell.ag-gap-row {
-  width: max-content;
+  width: auto;
   min-width: 100%;
 }
 /* The band strip's face: no text (the panes carry it); just the same

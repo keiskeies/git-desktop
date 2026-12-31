@@ -60,7 +60,7 @@ for (const [name, host] of [
     assert.match(host, /role="row"/);
     assert.match(host, /role="gridcell"/);
     // list/listitem would make aria-selected and aria-activedescendant illegal,
-    // and list-nav.css deliberately paints no ring for them.
+    // and list-nav.css deliberately paints no highlight for them.
     assert.ok(!/role="list"/.test(host), 'role="list" makes aria-selected illegal');
     assert.ok(!/role="listitem"/.test(host), 'role="listitem" makes aria-selected illegal');
   });

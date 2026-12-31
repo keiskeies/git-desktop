@@ -28,7 +28,7 @@ import { useSettingsStore } from '../../store/settingsStore';
 import { effectiveDiff } from '../../lib/settingsScope';
 import { useLogStore } from '../../store/logStore';
 import { useUiStore } from '../../store/uiStore';
-import { alignDiff, formatSize, type DiffRow } from '../../lib/diffLayout';
+import { alignDiff, formatSize, gutterDigits, type DiffRow } from '../../lib/diffLayout';
 import { EXPAND_CONTEXT, buildDisplay } from '../../lib/collapseUnchanged';
 import { stepBackInRepo, stepForwardInRepo } from '../../lib/diffNav';
 import { buildBlameCells, applyHiddenCells, type BlameCell } from '../../lib/blame';
@@ -554,6 +554,14 @@ export function DiffArea() {
   };
 
   const aligned = useMemo(() => (diff ? alignDiff(diff, !settings.alignChanges) : null), [diff, settings.alignChanges]);
+  // Digit count of the widest line number this diff can show (rows + file
+  // totals). The two views write it onto their root and the gutter widths
+  // derive from it, so a four-digit file's numbers are not clipped by a fixed
+  // 24px column.
+  const numDigits = useMemo(
+    () => (aligned ? gutterDigits(aligned, diff?.leftLines, diff?.rightLines) : 3),
+    [aligned, diff?.leftLines, diff?.rightLines],
+  );
 
   // Syntax highlighting (DESIGN.md D234): the engine lazy-loads once per app
   // session while the user has the setting on; useSyntaxTick re-renders this
@@ -2935,6 +2943,7 @@ export function DiffArea() {
               settings.viewMode === 'side' ? (
                 <SideBySideView
                   aligned={aligned}
+                  numDigits={numDigits}
                   settings={settings}
                   excluded={excluded}
                   activeHunk={activeHunk}
@@ -2968,6 +2977,7 @@ export function DiffArea() {
               ) : (
                 <UnifiedView
                   aligned={aligned}
+                  numDigits={numDigits}
                   settings={settings}
                   excluded={excluded}
                   activeHunk={activeHunk}

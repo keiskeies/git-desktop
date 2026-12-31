@@ -2,26 +2,31 @@
  * The keyboard-highlight contract for every list in the shell (DESIGN.md 2.9.3
  * 「树/列表方向键 + Enter」). Its own file because the rule is shared by surfaces
  * that live in different stylesheets — the commit tree (app.css), the reflog and
- * file-history dialogs, the stash viewer, the comparison picker — and a ring
- * declared once per surface is a ring that drifts. Values come from
+ * file-history dialogs, the stash viewer, the comparison picker — and a wash
+ * declared once per surface is a wash that drifts. Values come from
  * ./theme/tokens.css only (5.9).
  *
  * Two rules, and the reason each exists:
  *
- * - **The container takes no focus ring.** `useListNav` puts the single tab stop
- *   on the scrolling container (that is what makes a 300-row list one Tab press)
- *   and reports the highlighted row through `aria-activedescendant`. The global
- *   `:focus-visible` outline would then draw a box around the *whole pane* while
- *   the row ring draws one around a row — two answers to "where is the keyboard",
- *   and the bigger one is the wrong one. Suppressing the container outline is
- *   safe only because the row ring below always exists to replace it; a list
- *   without destinations renders no ring and would then be focus-invisible, which
- *   is why `useListNav` never reports an active row for an empty listing and the
- *   container keeps its outline in exactly that case.
- * - **The ring is inset, not a border.** Rows here are fixed-height
- *   (`--ag-change-row-h` and friends, 5.2) and the commit tree's virtualizer
- *   estimates that height before paint; a border would grow the row and desync the
- *   scroll math. An inset ring paints inside the box, so nothing moves.
+ * - **The container takes no focus ring while a destination is pointed at.**
+ *   `useListNav` puts the single tab stop on the scrolling container (that is what
+ *   makes a 300-row list one Tab press) and reports the highlighted row through
+ *   `aria-activedescendant`. The global `:focus-visible` outline would then draw
+ *   a box around the *whole pane* while the row wash marks one row — two answers
+ *   to "where is the keyboard", and the bigger one is the wrong one. Suppressing
+ *   the container outline is safe only while a destination exists: a list without
+ *   rows renders no `aria-activedescendant` and would then be focus-invisible.
+ *   The `:not([aria-activedescendant])` query below is that case — it hands the
+ *   container outline back whenever there is no row to point at (D244).
+ * - **The highlight is a wash, not a border (D244).** A 2px inset ring read as
+ *   chrome drawn on top of the row, and the user asked for the row's own
+ *   background instead. `--ag-active-bg` is the accent-family wash: weaker than
+ *   the selected fill (so navigation never looks like staging), and only ever
+ *   painted on rows whose background says nothing else. The `:not()` list below
+ *   is that contract: selection, scope, HEAD, the open detail row, the affected
+ *   submodule, the chooser's picked row and the multi-select keep their own
+ *   backgrounds and are not tinted over. A wash changes no geometry, so the
+ *   fixed row heights the virtualizer estimates (5.2) stay exact.
  */
 
 /* Highlighted rows are addressed by their ARIA role rather than by `.is-active`
@@ -39,12 +44,23 @@
    `className` after spreading the hook's props would silently drop a class-based
    scope and lose the highlight with no visible error. An attribute cannot be
    clobbered by a className string, and it shows up in devtools as the reason the
-   ring is or is not painted. */
-[data-ag-row-nav] [role='treeitem'].is-active,
-[data-ag-row-nav] [role='option'].is-active,
-[data-ag-row-nav] [role='row'].is-active {
-  box-shadow: inset 0 0 0 var(--ag-focus-width) var(--ag-focus-ring);
+   wash is or is not painted. */
+/* `:not()` guards every background this highlight must not overwrite (D244):
+   `.is-selected` (commit, lfs, submodule, stash, file history rows),
+   `.is-multi-selected` (commit multi-pick), `.is-scoped` / `.is-filtered` /
+   `.is-head` (branch tree), `.is-current` (worktree), `.is-open` (detail file),
+   `.is-affected` (submodule), `.is-highlighted` (chooser). Those rules already
+   paint a stronger fill or their own accent bar; the keyboard wash only answers
+   for a row whose background is otherwise plain. */
+[data-ag-row-nav] [role='treeitem'].is-active:not(.is-selected):not(.is-current):not(.is-open):not(.is-head):not(.is-scoped):not(.is-filtered):not(.is-affected):not(.is-multi-selected):not(.is-highlighted),
+[data-ag-row-nav] [role='option'].is-active:not(.is-selected):not(.is-current):not(.is-open):not(.is-head):not(.is-scoped):not(.is-filtered):not(.is-affected):not(.is-multi-selected):not(.is-highlighted),
+[data-ag-row-nav] [role='row'].is-active:not(.is-selected):not(.is-current):not(.is-open):not(.is-head):not(.is-scoped):not(.is-filtered):not(.is-affected):not(.is-multi-selected):not(.is-highlighted) {
+  background-color: var(--ag-active-bg);
 }
-[data-ag-row-nav]:focus-visible {
+[data-ag-row-nav]:focus-visible:not([aria-activedescendant]) {
+  outline: var(--ag-focus-width) solid var(--ag-focus-ring);
+  outline-offset: -2px;
+}
+[data-ag-row-nav]:focus-visible[aria-activedescendant] {
   outline: none;
 }

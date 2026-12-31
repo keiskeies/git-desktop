@@ -312,7 +312,7 @@ export function CommitDetailsPane() {
                   key={file.id}
                   // `is-active` is the visual half of the hook's highlight: the hook
                   // returns the index but no class (hosts own their row markup), and
-                  // without it the shared focus ring in list-nav.css has no selector
+                  // without it the shared keyboard wash in list-nav.css has no selector
                   // match — the keyboard would move with nothing on screen to show it.
                   className={`ag-detail-file${nav.isActive(index) ? ' is-active' : ''}${isOpen ? ' is-open' : ''}`}
                   style={{ paddingLeft: rowIndent(depth) }}

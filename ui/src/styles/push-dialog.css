@@ -1,0 +1,210 @@
+/* D245 — Push dialog: one target row, split Push button with a force menu,
+   compact tags choice and a changed-files list under a picked preview commit.
+   Values come from ./theme/tokens.css; the file is imported after app.css and
+   list-nav.css, so a rule here can refine their shared classes. */
+
+/* The modal footer is drawn here: Cancel + [Push] [▾]. */
+.ag-push-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--ag-space-2);
+}
+.ag-push-split {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ag-space-1);
+  min-width: 0;
+}
+.ag-push-caret {
+  padding-inline: var(--ag-space-2);
+}
+/* 「Force push enabled」 rides on the primary button itself: the armed modifier
+   is printed on the control that will be pressed, not in a detached badge. */
+.ag-push-force-state {
+  padding-inline-start: var(--ag-space-2);
+  margin-inline-start: var(--ag-space-2);
+  border-inline-start: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  font-size: var(--ag-font-size-xs);
+  font-weight: var(--ag-weight-strong);
+  white-space: nowrap;
+}
+
+/* The force dropdown's single item: the verb, the lease meaning, and on a
+   protected branch the pattern that disabled it. */
+.ag-push-force-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-1-4);
+  max-width: 300px;
+  line-height: var(--ag-leading-ui);
+  white-space: normal;
+}
+.ag-push-force-item-hint {
+  font-size: var(--ag-font-size-xs);
+  color: var(--ag-text-secondary);
+  white-space: normal;
+  line-height: var(--ag-leading-ui);
+}
+.ag-push-force-item-hint.is-blocked {
+  color: var(--ag-status-conflict-text);
+}
+
+/* D245 ①: 「local branch → remote / target branch」 as one row. The branch and
+   remote names are borderless Selects, the target is a button that turns into
+   an Input in place; the local source branch is never edited. */
+.ag-push-target-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ag-space-1-2);
+  min-width: 0;
+}
+.ag-push-branch-select, .ag-push-remote-select {
+  min-width: 0;
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-sm);
+}
+.ag-push-target-slash {
+  color: var(--ag-text-secondary);
+  font-family: var(--ag-font-mono);
+}
+.ag-push-remote-option {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-1-4);
+  line-height: var(--ag-leading-ui);
+}
+.ag-push-remote-url {
+  font-size: var(--ag-font-size-xs);
+  color: var(--ag-text-secondary);
+}
+.ag-push-target-arrow {
+  color: var(--ag-text-secondary);
+}
+.ag-push-target-name {
+  appearance: none;
+  min-width: 0;
+  padding: var(--ag-space-1-4) var(--ag-space-1-2);
+  border: 1px solid transparent;
+  border-radius: var(--ag-radius-xs);
+  background: transparent;
+  color: var(--ag-text-primary);
+  font-family: var(--ag-font-mono);
+  font-size: var(--ag-font-size-sm);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ag-push-target-name:hover {
+  border-color: var(--ag-border);
+  background: var(--ag-hover-bg);
+}
+.ag-push-target-name:focus-visible {
+  outline: var(--ag-focus-width) solid var(--ag-focus-ring);
+  outline-offset: 2px;
+}
+.ag-push-target-input {
+  min-width: 0;
+  width: 180px;
+  font-family: var(--ag-font-mono);
+}
+
+/* D245 ③: tags are off by default; the radio pair only exists once the single
+   checkbox is on. */
+.ag-push-tags {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-1-2);
+}
+
+/* D245 ⑤: a preview row is now a toggle, not a passive line. It keeps the
+   shared .ag-push-preview-row flex/gap/colour from app.css and adds the
+   interactive states there had never needed. */
+.ag-push-preview-row {
+  appearance: none;
+  align-items: baseline;
+  width: 100%;
+  padding: var(--ag-space-1-4) var(--ag-space-1);
+  border: 0;
+  border-radius: var(--ag-radius-xs);
+  background: transparent;
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.ag-push-preview-row:hover {
+  background: var(--ag-hover-bg);
+}
+.ag-push-preview-row.is-selected {
+  background: var(--ag-selected-bg);
+  color: var(--ag-text-primary);
+}
+.ag-push-preview-row:focus-visible {
+  outline: var(--ag-focus-width) solid var(--ag-focus-ring);
+  outline-offset: -2px;
+}
+
+/* D245 ⑤: the changed-files panel that PushCommitFiles renders under the
+   picked commit. The active row wash is owned by list-nav.css — never
+   re-painted here. */
+.ag-push-files-header {
+  margin-top: var(--ag-space-1);
+  font-size: var(--ag-font-size-sm);
+  font-weight: var(--ag-weight-strong);
+  color: var(--ag-text-secondary);
+}
+.ag-push-files {
+  display: flex;
+  flex-direction: column;
+  max-height: 200px;
+  overflow: auto;
+  padding-top: var(--ag-space-1);
+  border-top: 1px solid var(--ag-border);
+}
+.ag-push-file-row {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  padding: var(--ag-space-1-4) var(--ag-space-1-2);
+  border-radius: var(--ag-radius-xs);
+  font-size: var(--ag-font-size-sm);
+  color: var(--ag-text-primary);
+  cursor: pointer;
+}
+.ag-push-file-row:hover:not(.is-active) {
+  background: var(--ag-hover-bg);
+}
+.ag-push-file-row > [role='gridcell'] {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--ag-space-2);
+  min-width: 0;
+}
+.ag-push-file-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ag-text-primary);
+}
+.ag-push-files-empty {
+  padding: var(--ag-space-1) 0;
+  font-size: var(--ag-font-size-sm);
+  color: var(--ag-text-secondary);
+}
+.ag-push-files-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ag-space-1-2);
+  font-size: var(--ag-font-size-sm);
+  color: var(--ag-status-conflict-text);
+}
+.ag-push-files-retry {
+  align-self: flex-start;
+}

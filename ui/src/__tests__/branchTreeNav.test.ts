@@ -8,7 +8,7 @@
  *    meaning rather than a weaker form of being scoped — a class there would make
  *    the pane claim the whole history is one narrow ref.
  * 2. **One tab stop, arrow-walkable tree.** The scroll box is the `role="tree"`
- *    with `data-ag-row-nav` (the shared ring in styles/list-nav.css), and every
+ *    with `data-ag-row-nav` (the shared wash in styles/list-nav.css), and every
  *    navigable row is a `treeitem` addressed through `aria-activedescendant`. No
  *    row may take a `tabIndex`: that turns a 40-row tree back into 40 tab presses,
  *    and DESIGN 2.12.8 asks for Tab between *panes*.
@@ -54,7 +54,7 @@ const keys = between(markup, 'const onTreeKeyDown', 'const onTreeRowClick');
 test('BranchPane: the tree scroll box is the tree role and its single tab stop', () => {
   assert.match(tree, /role="tree"/);
   assert.match(tree, /tabIndex=\{0\}/);
-  // The attribute styles/list-nav.css scopes the shared inset focus ring by.
+  // The attribute styles/list-nav.css scopes the shared keyboard wash by.
   assert.match(tree, /data-ag-row-nav=""/);
   assert.match(tree, /aria-activedescendant=\{activeRowId \?\? undefined\}/);
   assert.match(tree, /onKeyDown=\{onTreeKeyDown\}/);

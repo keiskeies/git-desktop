@@ -333,6 +333,99 @@ test('wrap mode lets a code row grow while a single-line row still fills the row
   );
 });
 
+test('split panes share ONE grid column so the sticky gutter never leaves its column mid-scroll', () => {
+  // Shipped defect: with soft wrap off, each `.ag-sbs-cell` was `width: max-content`,
+  // so a short row was its own narrow box. The left pane's gutter is
+  // `position: sticky; right: 0` inside that box: once the pane was scrolled
+  // horizontally, its sticky box (clamped to the row, not the pane) pushed the
+  // number column to a different x per row — the staggered line numbers the user
+  // reported. A single grid track sized by the widest row makes every row the
+  // same width, so every sticky gutter resolves to the same column at any scrollLeft.
+  const pane = APP_RULES.find((r) => r.sel === '.ag-sbs-pane');
+  assert.ok(pane, 'the split pane rule is gone');
+  assert.equal(pane.decls.get('display'), 'grid', 'the pane must share one column across its rows');
+  assert.equal(
+    pane.decls.get('grid-template-columns'),
+    'minmax(max-content, 1fr)',
+    'the pane track must be the widest row, never narrower than the pane: ' +
+      '`minmax(100%, max-content)` inverts min/max and kills horizontal scroll',
+  );
+  assert.equal(pane.decls.get('align-content'), 'start', 'grid rows must not be stretched to fill the pane');
+  // No later rule may re-declare the pane's columns (same specificity, later wins).
+  assert.deepEqual(
+    APP_RULES.filter((r) => r.sel === '.ag-sbs-pane' && r.decls.has('grid-template-columns')).length,
+    1,
+    'a second `.ag-sbs-pane` grid template would silently replace the shared track',
+  );
+  const cell = APP_RULES.find((r) => r.sel === '.ag-sbs-pane .ag-sbs-cell');
+  assert.ok(cell, 'the split pane cell rule is gone');
+  assert.equal(
+    cell.decls.get('width'),
+    'auto',
+    'the cell must stretch to the shared grid track — `max-content` shrink-wraps it ' +
+      'again and re-clamps the sticky gutter',
+  );
+  assert.equal(cell.decls.get('min-width'), '100%', 'a short row still fills the pane');
+  const gap = APP_RULES.find((r) => r.sel === '.ag-sbs-cell.ag-gap-row');
+  assert.ok(gap, 'the split gap placeholder cell rule is gone');
+  assert.equal(gap.decls.get('width'), 'auto', 'the gap placeholder must stretch with the rows');
+  assert.equal(gap.decls.get('min-width'), '100%', 'a short gap placeholder still fills the pane');
+  // The gutter still pins to the facing edge inside the (now equal-width) row.
+  const leftGutter = APP_RULES.find((r) => r.sel === '.ag-sbs-pane-left .ag-gutter');
+  assert.equal(leftGutter?.decls.get('right'), '0', 'the left gutter must stay pinned at the seam');
+  const rightGutter = APP_RULES.find((r) => r.sel === '.ag-sbs-pane-right .ag-gutter');
+  assert.equal(rightGutter?.decls.get('left'), '0', 'the right gutter must stay pinned at the seam');
+});
+test('the sbs grid template is declared once, in the gutter-aware track order', () => {
+  // Shipped defect: the blame-gutter block at the end of app.css re-wrote the
+  // sbs grid template with a stale 24px 24px track list. Same specificity, later
+  // in the file -> it won over the 1915 template, and the `order` values put the
+  // code in a 24px track (one glyph per wrapped line) and the gutter in the 1fr.
+  // Only asserting the FIRST match let that late duplicate ship unnoticed.
+  const sbsDeclarations = APP_RULES.filter(
+    (r) => r.sel.includes('.ag-sbs-row') && r.decls.has('grid-template-columns'),
+  );
+  assert.deepEqual(
+    sbsDeclarations.map((r) => r.sel),
+    [
+      '.ag-sbs-row',
+      '.ag-diff-view.is-wrap .ag-sbs-row',
+      '.ag-diff-view.is-no-lines .ag-sbs-row',
+      '.ag-diff-view.is-no-lines.is-wrap .ag-sbs-row',
+    ],
+    'a second rule re-declares the side-by-side grid template later in the sheet; same ' +
+      'specificity + later source order means it wins and silently re-orders the tracks',
+  );
+  const tracks = (selector: string) =>
+    splitTopLevel(
+      (APP_RULES.find((r) => r.sel === selector)?.decls.get('grid-template-columns') ?? '').replace(/\s+/g, ' ').trim(),
+      ' ',
+    );
+  // The DOM emits (order: 0..6) blame | code-left | marker-left | gutter-left |
+  // band | gutter-right | marker-right | code-right. The track list must match,
+  // and a real gutter can only be sized by its own token — a bare 24px twice is
+  // the stale template that broke wrap mode.
+  assert.deepEqual(tracks('.ag-diff-view.is-wrap .ag-sbs-row'), [
+    'var(--ag-blame-col)',
+    'minmax(0, 1fr)',
+    '24px',
+    'var(--ag-diff-left-gutter-w)',
+    'var(--ag-band-w)',
+    'var(--ag-diff-right-gutter-w)',
+    '24px',
+    'minmax(0, 1fr)',
+  ]);
+  assert.deepEqual(tracks('.ag-diff-view.is-no-lines.is-wrap .ag-sbs-row'), [
+    'var(--ag-blame-col)',
+    'minmax(0, 1fr)',
+    '24px',
+    'var(--ag-band-adopt-size)',
+    'var(--ag-band-w)',
+    'var(--ag-band-check-size)',
+    '24px',
+    'minmax(0, 1fr)',
+  ]);
+});
 test('the renamed-away ag-band-check has no dangling rule in app.css', () => {
   const dangle = APP_RULES.filter((r) => r.sel.includes('ag-band-check'));
   assert.equal(
@@ -341,6 +434,56 @@ test('the renamed-away ag-band-check has no dangling rule in app.css', () => {
     `app.css still defines ${dangle.map((r) => r.sel).join(', ')} for a class no TSX applies — ` +
       'check-styles.mjs only catches the other direction (applied without a rule)',
   );
+});
+
+test('the line-number column width follows the diff digit count, never a fixed 24px', () => {
+  // Shipped defect: --ag-diff-num-w was a plain 24px, so a four-digit line
+  // number overflowed its 20px content box and .ag-gutter { overflow: hidden }
+  // clipped the leading digits. The width is now the digit count times the mono
+  // digit advance times the gutter font size plus the pad.
+  const numW = token('ag-diff-num-w');
+  assert.match(
+    numW,
+    /var\(--ag-diff-num-digits\).*var\(--ag-diff-digit-advance\).*var\(--ag-font-size-gutter\)/,
+    `--ag-diff-num-w (${numW}) no longer scales with the diff's digit count`,
+  );
+  assert.equal(/^\d+(\.\d+)?px$/.test(numW), false, '--ag-diff-num-w went back to a fixed px value');
+  assert.equal(token('ag-diff-num-digits'), '3', 'tokens.css must publish the 3-digit floor fallback');
+  const advance = Number(token('ag-diff-digit-advance'));
+  assert.ok(Number.isFinite(advance) && advance > 0.5 && advance < 0.8, `--ag-diff-digit-advance (${advance}) is not a mono digit ratio`);
+
+  // A custom property substitutes where it is declared, so the chain has to be
+  // re-declared on the view root the inline digit count is written to.
+  const viewRoot = APP_RULES.find((r) => r.sel === '.ag-diff-view' && r.decls.has('--ag-diff-num-w'));
+  assert.ok(viewRoot, '.ag-diff-view no longer re-declares --ag-diff-num-w for the per-diff digit count');
+  assert.match(
+    viewRoot.decls.get('--ag-diff-num-w') ?? '',
+    /var\(--ag-diff-num-digits\).*var\(--ag-diff-digit-advance\)/,
+    'the view-root override drifted off the tokens.css formula',
+  );
+  assert.match(viewRoot.decls.get('--ag-diff-left-gutter-w') ?? '', /var\(--ag-diff-num-w\).*var\(--ag-band-adopt-size\)/);
+  assert.match(viewRoot.decls.get('--ag-diff-right-gutter-w') ?? '', /var\(--ag-diff-num-w\).*var\(--ag-band-check-size\)/);
+
+  // The unified view's gutter track must read the same token; the stale
+  // `24px 24px` pair (marker | gutter) is exactly the fixed width that clipped.
+  const unifiedTracks = APP_RULES.filter(
+    (r) => r.sel.includes('.ag-unified-row') && r.decls.has('grid-template-columns'),
+  );
+  assert.ok(unifiedTracks.length >= 2, 'the unified grid templates disappeared');
+  for (const rule of unifiedTracks) {
+    const columns = rule.decls.get('grid-template-columns') ?? '';
+    assert.equal(columns.includes('24px 24px'), false, `'${rule.sel}' went back to the fixed 24px gutter track`);
+    if (!/is-no-lines/.test(rule.sel)) {
+      assert.ok(
+        columns.includes('var(--ag-diff-num-w)'),
+        `'${rule.sel}' (${columns}) no longer sizes its number gutter from --ag-diff-num-w`,
+      );
+    }
+  }
+  // The unified gutter cell itself is sized from the same token as the side-by-side
+  // ones, so the number box cannot overflow its track.
+  const unifiedGutter = APP_RULES.find((r) => r.sel === '.ag-unified-row .ag-gutter');
+  assert.equal(unifiedGutter?.decls.get('width'), 'var(--ag-diff-num-w)', 'the unified gutter cell lost the shared number width');
 });
 
 test('ag-hover-stage clears the tallest diff competitor in its stacking context', () => {

@@ -4580,6 +4580,32 @@ impl CliSync {
         Ok(parse_remote_branch(value))
     }
 
+    /// Reads the target's live tip from the remote and builds the
+    /// `--force-with-lease=<refname>:<oid>` argument for an explicit target.
+    ///
+    /// The expectation is the OID `git ls-remote` reports right now, never the
+    /// local tracking ref or a cached preview OID: a push may target a branch we
+    /// have no tracking ref for at all, and a stale view would turn a lease into
+    /// a silent overwrite. An absent target becomes the empty-expectation form
+    /// (`<refname>:`), which lets git create the ref only while it still does not
+    /// exist. Failure to read the tip is an ordinary push failure — there is no
+    /// fallback to an unleased `--force`.
+    fn explicit_target_lease_arg(&self, remote: &str, target: &str) -> Result<String, GitError> {
+        let refname = format!("refs/heads/{target}");
+        let plan = self.plan_for_remote(remote);
+        let output = self.spawn_plan(&plan, &["ls-remote", POSITIONAL_GUARD, remote, &refname])?;
+        if !output.success {
+            return Err(classify_push_error(&output.stderr).with_remote(remote.to_string()));
+        }
+        match expected_lease_oid(&output.text(), &refname) {
+            Ok(Some(oid)) => Ok(format!("--force-with-lease={refname}:{oid}")),
+            Ok(None) => Ok(format!("--force-with-lease={refname}:")),
+            Err(()) => Err(GitError::new(crate::ports::E_PUSH_FAILED, "push.failed")
+                .with_context(format!("unexpected git ls-remote output for {refname}"))
+                .with_remote(remote.to_string())),
+        }
+    }
+
     /// One `git push`, with the deliberate absence of a hooks answer documented on the argv.
     ///
     /// No other spawn-shaped write in this adapter ignores [`Self::hooks`], so the absence
@@ -4601,6 +4627,7 @@ impl CliSync {
         set_upstream: bool,
         force_with_lease: bool,
         tags: TagPushMode,
+        remote_branch: Option<&str>,
     ) -> Result<PushReport, GitError> {
         let upstream = self.upstream_of(branch)?;
         let configured = match remote {
@@ -4611,8 +4638,11 @@ impl CliSync {
             },
         };
 
-        if upstream.is_none() && !set_upstream {
-            // Caller shows "Push -u" (2.10.3); nothing is pushed here.
+        if upstream.is_none() && !set_upstream && remote_branch.is_none() {
+            // Caller shows "Push -u" (2.10.3); nothing is pushed here. An
+            // explicit target branch is allowed without an upstream: the push
+            // destination is fully spelled out, and `set_upstream` alone decides
+            // whether tracking is recorded afterwards.
             return Ok(PushReport {
                 outcome: PushOutcome::NoUpstream {
                     remote: configured,
@@ -4629,11 +4659,26 @@ impl CliSync {
         // Checked after resolution so the name read out of `.git/config`
         // (upstream / first remote) passes the same gate as a name from the UI.
         reject_bad_remote_name(&destination)?;
+        // The target is a remote branch name typed into the dialog. The session
+        // already trims and validates the public path; repeat the gate here so a
+        // direct port caller cannot put an unvalidated name into a refspec or a
+        // `--force-with-lease=<refname>` option.
+        if let Some(target) = remote_branch {
+            crate::domain::refname::validate_ref_name(target).map_err(|error| {
+                GitError::new(crate::ports::E_INVALID_REF, error.message_key()).with_context(target)
+            })?;
+        }
         let mut args: Vec<String> = vec!["push".to_string()];
         // Only --force-with-lease is offered (2.11.3); a plain --force is never
-        // constructed by the adapter.
+        // constructed by the adapter. For an explicit target the lease has to
+        // name that ref and the OID we just read from the remote: bare
+        // `--force-with-lease` checks the upstream's tracking ref, which may not
+        // be the branch this push writes.
         if force_with_lease {
-            args.push("--force-with-lease".to_string());
+            match remote_branch {
+                Some(target) => args.push(self.explicit_target_lease_arg(&destination, target)?),
+                None => args.push("--force-with-lease".to_string()),
+            }
         }
         if set_upstream {
             args.push("-u".to_string());
@@ -4647,7 +4692,10 @@ impl CliSync {
         // an option (see [`POSITIONAL_GUARD`]).
         args.push(POSITIONAL_GUARD.to_string());
         args.push(destination.clone());
-        args.push(branch.to_string());
+        args.push(match remote_branch {
+            Some(target) => format!("refs/heads/{branch}:refs/heads/{target}"),
+            None => branch.to_string(),
+        });
         let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
         let plan = self.plan_for_remote(&destination);
         let output = self.spawn_plan(&plan, &borrowed)?;
@@ -5474,7 +5522,7 @@ impl GitSync for CliSync {
         remote: Option<&str>,
         set_upstream: bool,
     ) -> Result<PushReport, GitError> {
-        self.push_internal(branch, remote, set_upstream, false, TagPushMode::None)
+        self.push_internal(branch, remote, set_upstream, false, TagPushMode::None, None)
     }
 
     fn upstream_of(&self, branch: &str) -> Result<Option<Upstream>, GitError> {
@@ -5676,8 +5724,16 @@ impl GitSync for CliSync {
         set_upstream: bool,
         force_with_lease: bool,
         tags: TagPushMode,
+        remote_branch: Option<&str>,
     ) -> Result<PushReport, GitError> {
-        self.push_internal(branch, remote, set_upstream, force_with_lease, tags)
+        self.push_internal(
+            branch,
+            remote,
+            set_upstream,
+            force_with_lease,
+            tags,
+            remote_branch,
+        )
     }
 
     fn remotes(&self) -> Result<Vec<RemoteConfig>, GitError> {
@@ -5755,16 +5811,26 @@ impl GitSync for CliSync {
         commit: crate::domain::ids::Oid,
         branch: &str,
         force_with_lease: bool,
+        remote_branch: Option<&str>,
     ) -> Result<PushReport, GitError> {
         let remote = remote.unwrap_or(crate::domain::remote::DEFAULT_REMOTE);
         reject_bad_remote_name(remote)?;
+        // The target is a remote branch name; validate it before it becomes part
+        // of a refspec or a `--force-with-lease=<refname>` option.
+        let target = remote_branch.unwrap_or(branch);
+        crate::domain::refname::validate_ref_name(target).map_err(|error| {
+            GitError::new(crate::ports::E_INVALID_REF, error.message_key()).with_context(target)
+        })?;
         let mut args: Vec<String> = vec!["push".to_string()];
         if force_with_lease {
-            args.push("--force-with-lease".to_string());
+            match remote_branch {
+                Some(target) => args.push(self.explicit_target_lease_arg(remote, target)?),
+                None => args.push("--force-with-lease".to_string()),
+            }
         }
         args.push(POSITIONAL_GUARD.to_string());
         args.push(remote.to_string());
-        args.push(format!("{}:refs/heads/{branch}", commit.to_hex()));
+        args.push(format!("{}:refs/heads/{target}", commit.to_hex()));
         let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
         let plan = self.plan_for_remote(remote);
         let output = self.spawn_plan(&plan, &borrowed)?;
@@ -6118,6 +6184,12 @@ fn sync_error_text(stderr: &str) -> String {
 /// `publickey` nor `permission denied`), so the two groups cannot compete here
 /// today; the order only decides what happens if a future git build blurs them.
 fn sync_recovery(stderr_lower: &str) -> Option<Recovery> {
+    // A credential helper that could not run is not answered by the login
+    // dialog (`None` here, and the four classifiers return before any marker
+    // list): the dialog shares its save path with the helper that just failed.
+    if errorscan::credential_helper_failure(stderr_lower) {
+        return None;
+    }
     if stderr_lower.contains("host key verification failed") {
         return Some(Recovery::ReviewHostKey);
     }
@@ -6125,6 +6197,27 @@ fn sync_recovery(stderr_lower: &str) -> Option<Recovery> {
         return Some(Recovery::RetryWithAuthentication);
     }
     None
+}
+
+/// The honest answer when git could not run the configured credential helper.
+///
+/// Shared by the four sync classifiers, each of which asks
+/// [`errorscan::credential_helper_failure`] before its marker lists: the
+/// helper's stderr closes with the same `fatal: could not read Username …:
+/// terminal prompts disabled` line `AUTH_MARKERS` reads as a refused
+/// credential. `E_*_AUTH` would open the login dialog, whose save path runs
+/// through the same helper chain that just failed to start, and
+/// `RetryWithAuthentication` would offer that dead end as a button.
+/// `Recovery::NoSafeAction` is the recognised-but-nothing-to-automate state
+/// (`offerRecovery` keeps the caller's toast and opens no failure modal); the
+/// scrubbed stderr rides in `context` for 「显示详情」.
+fn credential_helper_error(safe: String) -> GitError {
+    GitError::new(
+        crate::ports::E_CREDENTIAL_HELPER_FAILED,
+        "error.credential_helper_failed",
+    )
+    .with_context(safe)
+    .with_recovery(Recovery::NoSafeAction)
 }
 
 /// Attaches a recovery only when the sync lane recognised one.
@@ -6142,10 +6235,51 @@ fn with_optional_recovery(error: GitError, recovery: Option<Recovery>) -> GitErr
     }
 }
 
+/// Parses `git ls-remote <remote> refs/heads/<target>` stdout into the OID of
+/// that exact ref.
+///
+/// `Ok(None)` is the unambiguous "the ref does not exist" answer: exit 0 with
+/// empty stdout. Anything else — a line naming another ref, a short OID, more
+/// than one matching line — is ambiguous and fails the push rather than pinning
+/// a lease to a guessed value. The expected OID must be the full object id git
+/// just reported, so it is round-tripped through [`crate::domain::ids::Oid`].
+fn expected_lease_oid(stdout: &str, refname: &str) -> Result<Option<String>, ()> {
+    let mut found: Option<String> = None;
+    for raw in stdout.lines() {
+        let line = raw.trim_end_matches('\r');
+        if line.is_empty() {
+            continue;
+        }
+        let (oid, name) = line
+            .split_once('\t')
+            .or_else(|| line.split_once(' '))
+            .ok_or(())?;
+        if name != refname {
+            // ls-remote matches patterns by tail, so a pattern meant to name one
+            // branch can still return another ref. Never pick one of several.
+            return Err(());
+        }
+        let oid = crate::domain::ids::Oid::from_hex(oid)
+            .map_err(|_| ())?
+            .to_hex();
+        if found.is_some() {
+            return Err(());
+        }
+        found = Some(oid);
+    }
+    Ok(found)
+}
+
 fn classify_push_error(stderr: &str) -> GitError {
     let safe = sync_error_text(stderr);
     let lower = safe.to_lowercase();
     let recovery = sync_recovery(&lower);
+    // Ahead of `AUTH_MARKERS`: a helper that could not run closes with
+    // `could not read Username`, and answering it with the login dialog would
+    // send the user to the helper that just failed (`credential_helper_error`).
+    if errorscan::credential_helper_failure(&lower) {
+        return credential_helper_error(safe);
+    }
     if is_auth_failure(&lower) {
         return with_optional_recovery(
             GitError::new(crate::ports::E_PUSH_AUTH, "push.auth_failed").with_context(safe),
@@ -6198,6 +6332,10 @@ fn classify_push_error(stderr: &str) -> GitError {
 /// How one failed fetch spawn names itself to the user.
 ///
 /// Three verdicts in a fixed order, and the order is the whole design:
+/// 0. **A credential helper that could not run comes before auth.** Its stderr
+///    closes with the same `could not read Username` the auth markers read, but
+///    nothing reached the remote and the login dialog would save through the
+///    same helper ([`credential_helper_error`]).
 /// 1. **Auth first.** A credential problem is the one failure whose fix this app
 ///    can offer directly (the login dialog, chosen from `AUTH_MARKERS`), so it wins
 ///    over any text reading below; a refusal and a credential problem cannot be in
@@ -6222,6 +6360,9 @@ fn classify_fetch_error(stderr: &str, exit_code: Option<i32>) -> GitError {
     let safe = sync_error_text(stderr);
     let lower = safe.to_lowercase();
     let recovery = sync_recovery(&lower);
+    if errorscan::credential_helper_failure(&lower) {
+        return credential_helper_error(safe);
+    }
     if is_auth_failure(&lower) {
         return with_optional_recovery(
             GitError::new(crate::ports::E_FETCH_AUTH, "fetch.auth_failed").with_context(safe),
@@ -6280,6 +6421,9 @@ fn classify_pull_error(stderr: &str, exit_code: Option<i32>) -> GitError {
     let safe = sync_error_text(stderr);
     let lower = safe.to_lowercase();
     let recovery = sync_recovery(&lower);
+    if errorscan::credential_helper_failure(&lower) {
+        return credential_helper_error(safe);
+    }
     if is_auth_failure(&lower) {
         return with_optional_recovery(
             GitError::new(crate::ports::E_PULL_AUTH, "pull.auth_failed").with_context(safe),
@@ -6346,6 +6490,13 @@ fn classify_clone_error(stderr: &str, exit_code: Option<i32>) -> GitError {
         return GitError::new(refusal.error_code(), refusal.message_key())
             .with_context(safe)
             .with_recovery(refusal.recovery());
+    }
+    // Ahead of `AUTH_MARKERS` and `NETWORK_MARKERS`, for the reason
+    // `credential_helper_error` gives; `clone.auth_failed` is also the key the
+    // Clone dialog expands its credential form on, so a helper failure must not
+    // land there.
+    if errorscan::credential_helper_failure(&lower) {
+        return credential_helper_error(safe);
     }
     if is_auth_failure(&lower) {
         return with_optional_recovery(
@@ -9281,6 +9432,90 @@ mod tests {
     }
 
     #[test]
+    fn credential_helper_failures_bypass_the_auth_codes_on_every_sync_verb() {
+        // Measured in `.tmp/helperprobe169`: every broken-helper block closes with
+        // `fatal: could not read Username …: terminal prompts disabled`, which
+        // `AUTH_MARKERS` reads as a refused credential. Before this, the sync lane
+        // minted `E_*_AUTH`/`*.auth_failed` and the UI opened the login dialog —
+        // whose save path runs through the same helper that never started.
+        let close = "fatal: could not read Username for 'https://example.invalid': terminal prompts disabled\n";
+        let shapes = [
+            format!("git: 'credential-nonexistent-thing' is not a git command. See 'git --help'.\n{close}"),
+            format!("f get: line 1: f: command not found\n{close}"),
+            format!("C:/nonexistent/helper.exe get: line 1: C:/nonexistent/helper.exe: No such file or directory\n{close}"),
+            format!("warning: invalid credential line: hi get\n{close}"),
+            format!("sh (47864) C:\\Program Files\\Git\\usr\\bin\\sh.exe: *** fatal error - NtCreateDirectoryObject(\\BaseNamedObjects\\msys-2.0S5-1888ae32e00d56aa): 0xC0000022\n{close}"),
+        ];
+        for stderr in &shapes {
+            let errors = [
+                classify_push_error(stderr),
+                classify_fetch_error(stderr, Some(128)),
+                classify_pull_error(stderr, Some(128)),
+                classify_clone_error(stderr, Some(128)),
+            ];
+            for error in &errors {
+                assert_eq!(
+                    error.code,
+                    crate::ports::E_CREDENTIAL_HELPER_FAILED,
+                    "for {stderr:?}"
+                );
+                assert_eq!(error.message_key, "error.credential_helper_failed");
+                // Not the login dialog's recovery, and no retry: the recognised
+                // no-safe-action state (the UI keeps the toast, opens no modal).
+                assert_eq!(error.recovery, Some(Recovery::NoSafeAction));
+                // The raw scrubbed stderr still rides along for 「显示详情」.
+                assert!(error
+                    .context
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains("could not read Username"));
+            }
+        }
+        // The auth recovery itself must not attach for these blocks.
+        assert_eq!(sync_recovery(&shapes[0].to_lowercase()), None);
+
+        // The MSYS fatal line alone is not enough: at low integrity (this repo
+        // directory once carried a Low label, making every Rust test process
+        // low-IL) sh.exe dies for any spawn, including git's own receive-pack,
+        // whose block is the identical fatal line followed by `Could not read
+        // from remote repository` with no credential step. That block must stay
+        // a plain push failure — never `E_CREDENTIAL_HELPER_FAILED` and never
+        // `E_PUSH_AUTH` (it has no auth marker at all).
+        let receive_pack = "      0 [main] sh (54340) C:\\Program Files\\Git\\usr\\bin\\sh.exe: *** fatal error - NtCreateDirectoryObject(\\BaseNamedObjects\\msys-2.0S5-1888ae32e00d56aa): 0xC0000022\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n";
+        assert!(!errorscan::credential_helper_failure(
+            &receive_pack.to_lowercase()
+        ));
+        let plain = classify_push_error(receive_pack);
+        assert_eq!(plain.code, "E_PUSH_FAILED");
+        assert_eq!(plain.message_key, "push.failed");
+        assert_eq!(plain.recovery, None);
+
+        // Negative controls: genuine credential refusals keep `E_*_AUTH` and the
+        // login-dialog recovery on every verb.
+        let authfail =
+            "remote: nope\nfatal: Authentication failed for 'https://example.invalid/x.git/'\n";
+        let notty = "Cloning into 's1_c3'...\nbash: line 1: /dev/tty: No such device or address\nerror: failed to execute prompt script (exit code 1)\nfatal: could not read Username for 'https://127.0.0.1:18443': No such file or directory\n";
+        let noprompt = "fatal: could not read Username for 'https://example.invalid': terminal prompts disabled\n";
+        for stderr in [authfail, notty, noprompt] {
+            let errors = [
+                classify_push_error(stderr),
+                classify_fetch_error(stderr, Some(128)),
+                classify_pull_error(stderr, Some(128)),
+                classify_clone_error(stderr, Some(128)),
+            ];
+            for error in &errors {
+                assert!(
+                    error.code.ends_with("_AUTH"),
+                    "for {stderr:?}: {}",
+                    error.code
+                );
+                assert!(error.message_key.ends_with(".auth_failed"));
+                assert_eq!(error.recovery, Some(Recovery::RetryWithAuthentication));
+            }
+        }
+    }
+
+    #[test]
     fn push_to_unreachable_remote_is_a_plain_failure() {
         let fixture = Fixture::new();
         fixture.write("a.txt", "a\n");
@@ -10061,7 +10296,7 @@ mod tests {
         fixture.fixture.git(&["tag", "v1"]);
         fixture.fixture.git(&["tag", "-a", "v2", "-m", "release"]);
         let report = sync
-            .push_with("main", None, false, false, TagPushMode::All)
+            .push_with("main", None, false, false, TagPushMode::All, None)
             .expect("push tags");
         assert_eq!(report.outcome, PushOutcome::Pushed);
         assert!(fixture.remote.join("refs/tags/v1").is_file());
@@ -10070,7 +10305,7 @@ mod tests {
         // `-u` records the upstream and reports it back.
         fixture.fixture.git(&["checkout", "-q", "-b", "feature"]);
         let report = sync
-            .push_with("feature", None, true, false, TagPushMode::None)
+            .push_with("feature", None, true, false, TagPushMode::None, None)
             .expect("push -u");
         assert_eq!(report.outcome, PushOutcome::Pushed);
         let upstream = report.upstream.expect("upstream");
@@ -10080,7 +10315,7 @@ mod tests {
         // No upstream and no -u returns the hint unchanged (2.10.3).
         fixture.fixture.git(&["checkout", "-q", "-b", "later"]);
         let report = sync
-            .push_with("later", None, false, true, TagPushMode::None)
+            .push_with("later", None, false, true, TagPushMode::None, None)
             .expect("hint");
         assert_eq!(
             report.outcome,
@@ -10098,10 +10333,326 @@ mod tests {
         fixture.fixture.write("local.txt", "local\n");
         fixture.fixture.commit_all("local work");
         let error = sync
-            .push_with("main", None, false, true, TagPushMode::None)
+            .push_with("main", None, false, true, TagPushMode::None, None)
             .expect_err("stale lease");
         assert_eq!(error.code, "E_PUSH_REJECTED");
         assert_eq!(error.message_key, "push.rejected");
+    }
+
+    #[test]
+    fn expected_lease_oid_accepts_only_one_unambiguous_exact_ref() {
+        let lower = "a".repeat(40);
+        let upper = "A".repeat(40);
+        assert_eq!(
+            expected_lease_oid(
+                &format!("{lower}\trefs/heads/release\n"),
+                "refs/heads/release"
+            ),
+            Ok(Some(lower.clone()))
+        );
+        // Uppercase hex from a server is normalised to the lowercase Oid form.
+        assert_eq!(
+            expected_lease_oid(
+                &format!("{upper} refs/heads/release\r\n"),
+                "refs/heads/release"
+            ),
+            Ok(Some(lower.clone()))
+        );
+        // Exit 0 with empty stdout is the unambiguous "target absent" answer.
+        assert_eq!(expected_lease_oid("", "refs/heads/release"), Ok(None));
+        assert_eq!(expected_lease_oid("\n\n", "refs/heads/release"), Ok(None));
+        // A line naming another ref, a short oid, or duplicate matching lines
+        // is ambiguous: failing the push beats pinning the lease to a guess.
+        assert_eq!(
+            expected_lease_oid(&format!("{lower}\trefs/heads/main\n"), "refs/heads/release"),
+            Err(())
+        );
+        assert_eq!(
+            expected_lease_oid("abc123\trefs/heads/release\n", "refs/heads/release"),
+            Err(())
+        );
+        assert_eq!(
+            expected_lease_oid(
+                &format!("{lower}\trefs/heads/release\n{lower}\trefs/heads/release\n"),
+                "refs/heads/release"
+            ),
+            Err(())
+        );
+        assert_eq!(
+            expected_lease_oid("not-a-line\n", "refs/heads/release"),
+            Err(())
+        );
+    }
+
+    #[test]
+    fn explicit_remote_branch_pushes_without_upstream_and_only_tracks_with_set_upstream() {
+        let fixture = SyncFixture::new();
+        let mut sync = fixture.fixture.sync();
+        let main_before = fixture.fixture.git(&["rev-parse", "main"]);
+
+        fixture.fixture.git(&["checkout", "-q", "-b", "feature"]);
+        let feature_head = fixture.fixture.git(&["rev-parse", "HEAD"]);
+        let report = sync
+            .push_with(
+                "feature",
+                None,
+                false,
+                false,
+                TagPushMode::None,
+                Some("release"),
+            )
+            .expect("explicit target without upstream");
+        assert_eq!(report.outcome, PushOutcome::Pushed);
+        assert!(report.upstream.is_none());
+        assert!(sync.upstream_of("feature").expect("upstream").is_none());
+        assert_eq!(
+            run_git(&fixture.remote, &["rev-parse", "refs/heads/release"]),
+            feature_head
+        );
+        assert_eq!(
+            run_git(&fixture.remote, &["rev-parse", "refs/heads/main"]),
+            main_before
+        );
+        // No `-u` was added implicitly: the new branch has no tracking config.
+        let (configured, _) = try_git(
+            fixture.fixture.path(),
+            &["config", "--get", "branch.feature.merge"],
+        );
+        assert!(
+            !configured,
+            "explicit target without set_upstream must not write tracking config"
+        );
+
+        // `set_upstream` alone makes the explicit target the configured upstream.
+        fixture.fixture.git(&["checkout", "-q", "-b", "feature2"]);
+        let report = sync
+            .push_with(
+                "feature2",
+                None,
+                true,
+                false,
+                TagPushMode::None,
+                Some("release2"),
+            )
+            .expect("explicit target with set_upstream");
+        assert_eq!(report.outcome, PushOutcome::Pushed);
+        let upstream = report.upstream.expect("upstream");
+        assert_eq!(upstream.remote, "origin");
+        assert_eq!(upstream.branch, "release2");
+        assert_eq!(upstream.remote_ref, "refs/remotes/origin/release2");
+        assert_eq!(
+            fixture
+                .fixture
+                .git(&["config", "--get", "branch.feature2.merge"]),
+            "refs/heads/release2"
+        );
+
+        // Adapter-level validation is untrimmed and never turns a bad name into
+        // argv. The session trims before calling this lane.
+        let error = sync
+            .push_with(
+                "feature",
+                None,
+                false,
+                false,
+                TagPushMode::None,
+                Some("bad..name"),
+            )
+            .expect_err("invalid explicit target");
+        assert_eq!(error.code, "E_INVALID_REF");
+        assert_eq!(error.message_key, "refname.double_dot");
+        assert_eq!(error.context.as_deref(), Some("bad..name"));
+        let error = sync
+            .push_with("feature", None, false, false, TagPushMode::None, Some(""))
+            .expect_err("empty explicit target");
+        assert_eq!(error.code, "E_INVALID_REF");
+        assert_eq!(error.message_key, "refname.empty");
+        let error = sync
+            .push_with(
+                "feature",
+                None,
+                false,
+                false,
+                TagPushMode::None,
+                Some(" padded "),
+            )
+            .expect_err("untrimmed explicit target");
+        assert_eq!(error.code, "E_INVALID_REF");
+        assert_eq!(error.message_key, "refname.control_or_space");
+    }
+
+    #[test]
+    fn explicit_target_force_with_lease_uses_live_remote_oid_not_tracking_ref() {
+        let fixture = SyncFixture::new();
+        let outside = tempfile::tempdir().expect("tempdir");
+        let other = clone_remote(&fixture.url(), outside.path());
+        run_git(&other, &["push", "-q", "origin", "HEAD:refs/heads/release"]);
+        let remote_oid = run_git(&other, &["rev-parse", "HEAD"]);
+        let (tracked, _) = try_git(
+            fixture.fixture.path(),
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                "refs/remotes/origin/release",
+            ],
+        );
+        assert!(
+            !tracked,
+            "precondition: the explicit target has no local tracking ref"
+        );
+        fixture.fixture.write("local.txt", "local\n");
+        fixture.fixture.commit_all("local work");
+        let mut sync = fixture.fixture.sync();
+        let registry = crate::domain::trace::TraceRegistry::new();
+        GitSync::set_trace_sink(&mut sync, registry.sink_for(21));
+        let report = sync
+            .push_with(
+                "main",
+                None,
+                false,
+                true,
+                TagPushMode::None,
+                Some("release"),
+            )
+            .expect("leased explicit push");
+        assert_eq!(report.outcome, PushOutcome::Pushed);
+        assert_eq!(
+            run_git(&fixture.remote, &["rev-parse", "refs/heads/release"]),
+            fixture.fixture.git(&["rev-parse", "main"])
+        );
+        let lines = registry.snapshot_for(21).expect("store").lines;
+        let ls = lines
+            .iter()
+            .find(|line| line.args.iter().any(|arg| arg == "ls-remote"))
+            .expect("ls-remote spawn");
+        assert!(
+            ls.args.windows(4).any(|w| w[0] == "ls-remote"
+                && w[1] == "--"
+                && w[2] == "origin"
+                && w[3] == "refs/heads/release"),
+            "ls-remote must ask for the explicit target only: {:?}",
+            ls.args
+        );
+        assert_eq!(
+            ls.args.last().map(String::as_str),
+            Some("refs/heads/release"),
+            "the ls-remote pattern names exactly the target ref"
+        );
+        let push = lines
+            .iter()
+            .find(|line| line.args.iter().any(|arg| arg == "push"))
+            .expect("push spawn");
+        let lease = format!("--force-with-lease=refs/heads/release:{remote_oid}");
+        assert!(
+            push.args.contains(&lease),
+            "lease must pin the live ls-remote oid, not the preview/tracking one: {:?}",
+            push.args
+        );
+        assert!(push
+            .args
+            .contains(&"refs/heads/main:refs/heads/release".to_string()));
+        assert!(lines
+            .iter()
+            .all(|line| !line.args.iter().any(|arg| arg == "--force")));
+
+        // An absent target gets the empty-lease form, which only creates it.
+        let registry = crate::domain::trace::TraceRegistry::new();
+        GitSync::set_trace_sink(&mut sync, registry.sink_for(22));
+        let report = sync
+            .push_with("main", None, false, true, TagPushMode::None, Some("fresh"))
+            .expect("leased push to new target");
+        assert_eq!(report.outcome, PushOutcome::Pushed);
+        let lines = registry.snapshot_for(22).expect("store").lines;
+        let ls = lines
+            .iter()
+            .find(|line| line.args.iter().any(|arg| arg == "ls-remote"))
+            .expect("ls-remote spawn");
+        assert!(
+            ls.args.windows(4).any(|w| w[0] == "ls-remote"
+                && w[1] == "--"
+                && w[2] == "origin"
+                && w[3] == "refs/heads/fresh"),
+            "ls-remote must ask for the explicit target only: {:?}",
+            ls.args
+        );
+        assert_eq!(
+            ls.args.last().map(String::as_str),
+            Some("refs/heads/fresh"),
+            "the ls-remote pattern names exactly the target ref"
+        );
+        let push = lines
+            .iter()
+            .find(|line| line.args.iter().any(|arg| arg == "push"))
+            .expect("push spawn");
+        assert!(
+            push.args
+                .contains(&"--force-with-lease=refs/heads/fresh:".to_string()),
+            "an absent target is leased as the empty expectation: {:?}",
+            push.args
+        );
+        assert!(fixture.remote.join("refs/heads/fresh").is_file());
+    }
+
+    #[test]
+    fn explicit_target_lease_read_failure_aborts_before_any_force_push() {
+        let fixture = SyncFixture::new();
+        let mut sync = fixture.fixture.sync();
+        let registry = crate::domain::trace::TraceRegistry::new();
+        GitSync::set_trace_sink(&mut sync, registry.sink_for(23));
+        let error = sync
+            .push_with(
+                "main",
+                Some("does-not-exist.git"),
+                false,
+                true,
+                TagPushMode::None,
+                Some("release"),
+            )
+            .expect_err("ls-remote must fail");
+        assert_eq!(error.code, "E_PUSH_FAILED");
+        assert_eq!(error.message_key, "push.failed");
+        assert_eq!(error.remote.as_deref(), Some("does-not-exist.git"));
+        let lines = registry.snapshot_for(23).expect("store").lines;
+        assert!(lines
+            .iter()
+            .any(|line| line.args.iter().any(|arg| arg == "ls-remote")));
+        assert!(
+            lines.iter().all(|line| !line
+                .args
+                .iter()
+                .any(|arg| arg == "push" || arg.starts_with("--force"))),
+            "a failed lease read must never fall back to an unleased force push: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn push_commit_up_to_here_honours_explicit_remote_branch() {
+        let fixture = SyncFixture::new();
+        let mut sync = fixture.fixture.sync();
+        let head = fixture.fixture.git(&["rev-parse", "HEAD"]);
+        let commit = crate::domain::ids::Oid::from_hex(&head).expect("head oid");
+        let report = sync
+            .push_commit(None, commit, "feature", false, Some("release"))
+            .expect("explicit target push_commit");
+        assert_eq!(report.outcome, PushOutcome::Pushed);
+        assert_eq!(
+            run_git(&fixture.remote, &["rev-parse", "refs/heads/release"]),
+            head
+        );
+
+        let registry = crate::domain::trace::TraceRegistry::new();
+        GitSync::set_trace_sink(&mut sync, registry.sink_for(24));
+        let report = sync
+            .push_commit(Some("origin"), commit, "feature", true, Some("release"))
+            .expect("leased explicit target push_commit");
+        assert_eq!(report.outcome, PushOutcome::Pushed);
+        let lines = registry.snapshot_for(24).expect("store").lines;
+        let lease_arg = format!("--force-with-lease=refs/heads/release:{head}");
+        assert!(
+            lines.iter().any(|line| line.args.contains(&lease_arg)),
+            "push_commit must lease the explicit target too: {lines:?}"
+        );
     }
 
     #[test]

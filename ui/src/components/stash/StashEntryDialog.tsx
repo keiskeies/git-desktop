@@ -135,7 +135,7 @@ export function StashEntryDialog({ open, entry, onClose }: StashEntryDialogProps
               title={file.path}
               {...nav.rowProps(index)}
               // Selection and highlight are different things: aria-selected is the
-              // file driving the footer button, the `is-active` ring is where the
+              // file driving the footer button, the `is-active` wash is where the
               // arrow keys sit. The hook's default (highlight = selection) is the
               // wrong truth here, so the host overwrites it after the spread.
               aria-selected={selected === file.path}

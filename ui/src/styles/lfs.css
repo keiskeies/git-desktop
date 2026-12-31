@@ -13,11 +13,11 @@
  * Focus posture: the global `:focus-visible` outline (app.css:44) already puts
  * the token ring (--ag-focus-width / --ag-focus-ring) on every AntD control in
  * this pane and its dialogs, and the row highlight comes from list-nav.css's
- * `[data-ag-row-nav] [role='row'].is-active` inset ring — `useListNav` puts
- * the single tab stop on `.ag-lfs-scroll` and reports the row through
- * aria-activedescendant, exactly like the submodule pane. This file therefore
- * adds no second ring: a second outline on the same tab stop is the "two
- * answers to where the keyboard is" defect list-nav.css exists to prevent.
+ * `[data-ag-row-nav] [role='row'].is-active` background wash (D244) —
+ * `useListNav` puts the single tab stop on `.ag-lfs-scroll` and reports the row
+ * through aria-activedescendant, exactly like the submodule pane. This file
+ * therefore adds no second marker: a second outline on the same tab stop is the
+ * "two answers to where the keyboard is" defect list-nav.css exists to prevent.
  */
 
 /* --- Pane skeleton: pane / scroll / toolbar count+check / loading --- */

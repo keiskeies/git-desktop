@@ -1022,6 +1022,7 @@ fn remotes_fetch_pull_push_options_and_protection() {
                 force_with_lease: true,
                 tags: git_core::api::advanced::TagPushModeDto::All,
                 up_to_here: None,
+                remote_branch: None,
             },
         )
         .unwrap();
@@ -1040,6 +1041,7 @@ fn remotes_fetch_pull_push_options_and_protection() {
                 force_with_lease: false,
                 tags: git_core::api::advanced::TagPushModeDto::None,
                 up_to_here: Some(up_to.clone()),
+                remote_branch: None,
             },
         )
         .unwrap();
@@ -1066,6 +1068,7 @@ fn remotes_fetch_pull_push_options_and_protection() {
                 force_with_lease: true,
                 tags: git_core::api::advanced::TagPushModeDto::None,
                 up_to_here: None,
+                remote_branch: None,
             },
         )
         .unwrap_err();
@@ -1103,6 +1106,167 @@ fn remote_head(remote: &Path) -> String {
         .output()
         .unwrap();
     String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+#[test]
+fn push_explicit_remote_branch_validates_tracks_and_protects_target() {
+    fn remote_ref(remote: &Path, name: &str) -> String {
+        let output = Command::new("git")
+            .args([
+                "--git-dir",
+                remote.to_str().unwrap(),
+                "rev-parse",
+                "--verify",
+                &format!("refs/heads/{name}"),
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "remote ref {name} missing: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    let fixture = Fixture::new();
+    let remote_dir = tempfile::tempdir().unwrap();
+    Command::new("git")
+        .args(["init", "--bare", "--quiet"])
+        .arg(remote_dir.path())
+        .status()
+        .unwrap();
+    fixture.git(&[
+        "remote",
+        "add",
+        "origin",
+        remote_dir.path().to_str().unwrap(),
+    ]);
+    fixture.git(&["push", "-q", "-u", "origin", "main"]);
+
+    let router = router();
+    let repo_id = open(&router, &fixture);
+    let main_before = fixture.head();
+    let options =
+        |branch: &str, target: Option<&str>, set_upstream: bool, lease: bool| PushOptionsDto {
+            remote: Some("origin".into()),
+            branch: branch.into(),
+            set_upstream,
+            force_with_lease: lease,
+            tags: git_core::api::advanced::TagPushModeDto::None,
+            up_to_here: None,
+            remote_branch: target.map(str::to_string),
+        };
+
+    // A padded target is trimmed by the session; it lands on the remote target,
+    // leaves the local main upstream untouched, and does not add tracking.
+    let pushed = router
+        .push(&repo_id, options("main", Some("  release  "), false, false))
+        .unwrap();
+    assert_eq!(pushed.push, git_core::api::PushStatusDto::Pushed);
+    assert!(pushed.push_error.is_none());
+    assert_eq!(remote_ref(remote_dir.path(), "release"), main_before);
+    assert_eq!(
+        fixture
+            .git(&["config", "--get", "branch.main.merge"])
+            .trim(),
+        "refs/heads/main"
+    );
+    // git itself opportunistically updates the remote-tracking ref; what a
+    // non-`-u` push must not do is write branch.main's tracking config.
+    assert_eq!(
+        fixture
+            .git(&["config", "--get", "branch.main.remote"])
+            .trim(),
+        "origin"
+    );
+
+    // set_upstream writes the explicit target as the branch's merge ref, and the
+    // push result reports the upstream that was actually recorded.
+    fixture.git(&["checkout", "-q", "-b", "feature"]);
+    let feature = fixture.head();
+    let pushed = router
+        .push(&repo_id, options("feature", Some("release2"), true, false))
+        .unwrap();
+    assert_eq!(pushed.push, git_core::api::PushStatusDto::Pushed);
+    assert_eq!(remote_ref(remote_dir.path(), "release2"), feature);
+    assert_eq!(
+        fixture
+            .git(&["config", "--get", "branch.feature.merge"])
+            .trim(),
+        "refs/heads/release2"
+    );
+    assert_eq!(
+        fixture
+            .git(&["config", "--get", "branch.feature.remote"])
+            .trim(),
+        "origin"
+    );
+
+    // Whitespace-only and structurally invalid targets are rejected before any
+    // job or spawn; the per-cause refname key is preserved.
+    let error = router
+        .push(&repo_id, options("main", Some("   "), false, false))
+        .unwrap_err();
+    assert_eq!(error.code, "refname.invalid");
+    assert_eq!(error.message_key, "refname.empty");
+    assert_eq!(error.context.as_deref(), Some(""));
+    let error = router
+        .push(&repo_id, options("main", Some("bad..name"), false, false))
+        .unwrap_err();
+    assert_eq!(error.code, "refname.invalid");
+    assert_eq!(error.message_key, "refname.double_dot");
+    assert_eq!(error.context.as_deref(), Some("bad..name"));
+
+    // Guarding only the local source would let a protected target be overwritten
+    // through an unprotected branch. A force push checks both names.
+    router.set_protected_branches(ProtectedBranches::new(["release".to_string()]));
+    let error = router
+        .push(&repo_id, options("main", Some("release"), false, true))
+        .unwrap_err();
+    assert_eq!(error.code, "branch.protected");
+    assert_eq!(error.message_key, "branch.protected");
+    // A non-force push to the protected target remains allowed.
+    let pushed = router
+        .push(&repo_id, options("main", Some("release"), false, false))
+        .unwrap();
+    assert_eq!(pushed.push, git_core::api::PushStatusDto::Pushed);
+    // An unprotected local branch cannot force-push a protected target either.
+    let error = router
+        .push(&repo_id, options("feature", Some("release"), false, true))
+        .unwrap_err();
+    assert_eq!(error.code, "branch.protected");
+    // Protecting the local branch alone is still enforced with an explicit target.
+    router.set_protected_branches(ProtectedBranches::new(["main".to_string()]));
+    let error = router
+        .push(&repo_id, options("main", Some("fresh-target"), false, true))
+        .unwrap_err();
+    assert_eq!(error.code, "branch.protected");
+
+    // Leased push to a target the remote does not have yet is allowed; the lease
+    // is read from the remote itself and the new branch is created.
+    router.set_protected_branches(ProtectedBranches::new(std::iter::empty::<String>()));
+    let pushed = router
+        .push(&repo_id, options("main", Some("fresh-target"), false, true))
+        .unwrap();
+    assert_eq!(pushed.push, git_core::api::PushStatusDto::Pushed);
+    assert!(pushed.push_error.is_none());
+    assert_eq!(remote_ref(remote_dir.path(), "fresh-target"), main_before);
+
+    // The explicit target is not persisted by a non-`-u` push: main still
+    // tracks main, and feature still tracks the target its `-u` push recorded.
+    assert_eq!(
+        fixture
+            .git(&["config", "--get", "branch.main.merge"])
+            .trim(),
+        "refs/heads/main"
+    );
+    assert_eq!(
+        fixture
+            .git(&["config", "--get", "branch.feature.merge"])
+            .trim(),
+        "refs/heads/release2"
+    );
 }
 
 #[test]

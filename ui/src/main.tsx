@@ -20,6 +20,7 @@ import './styles/console.css';
 import './styles/diff-breadcrumbs.css';
 import './styles/diff-syntax.css';
 import './styles/tour.css';
+import './styles/push-dialog.css';
 import { App } from './App';
 import { api } from './api/commands';
 import { bootstrapHighContrast } from './lib/contrast';

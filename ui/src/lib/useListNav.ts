@@ -67,7 +67,7 @@ export interface ListNavRowProps {
    * `aria-selected` — with a later spread the host's value wins, and the two
    * meanings stay separate: this attribute is the user's selection, the
    * container's `aria-activedescendant` is where the arrow keys are, and the
-   * `is-active` ring is the visual half of the second one.
+   * `is-active` wash is the visual half of the second one.
    */
   'aria-selected': boolean;
   onMouseDown: (event: MouseEvent) => void;

@@ -114,8 +114,9 @@ function gradientStops(theme: Theme): string[] {
 /**
  * The translucent row washes resolved to the pixel they actually paint.
  *
- * `--ag-selected-bg` / `--ag-scope-bg` are `color-mix(in srgb, var(--ag-accent)
- * N%, transparent)`, so `color()` cannot read them (it resolves hex and plain
+ * `--ag-selected-bg` / `--ag-scope-bg` / `--ag-active-bg` are `color-mix(in srgb,
+ * var(--ag-accent) N%, transparent)`, so `color()` cannot read them (it resolves
+ * hex and plain
  * `var()` aliases only) — and a selected row IS a background under text:
  * `.ag-branch-row.is-head` paints `--ag-selected-bg` under `.ag-ahead`, and
  * `.ag-change-row.is-selected` does the same under the `A` badge. Parsing the
@@ -139,11 +140,17 @@ function gradientStops(theme: Theme): string[] {
  * #32353b. A face that cannot bind is a face that cannot fail, and this file will
  * not carry one; if a future palette move makes hover the worst surface, the
  * worst-face number on these rows moves and the pin fails, which is the alarm.
+ *
+ * `--ag-active-bg` (D244) joins the loop for the same reason the selected wash
+ * is here: the keyboard-highlighted non-selected row is a real background under
+ * text. It is deliberately weaker than the selected wash (10% light / 12% the
+ * other three, never stacked on it), so including it must not move any worst-face
+ * number — the pins below prove that.
  */
 function washFaces(theme: Theme, hc: boolean): string[] {
   const base = color(theme, '--ag-panel-bg', hc);
   const out: string[] = [];
-  for (const token of ['--ag-selected-bg', '--ag-scope-bg']) {
+  for (const token of ['--ag-selected-bg', '--ag-scope-bg', '--ag-active-bg']) {
     const decl = rawValue(theme, token, hc);
     if (!decl) continue;
     const m = /color-mix\(in srgb,\s*var\((--[\w-]+)\)\s+(\d+(?:\.\d+)?)%,\s*transparent\)/.exec(decl.value);
@@ -911,6 +918,10 @@ test('every colour the HC blocks override is reviewed by the gate above', () => 
     // of its own to hold 4.5 against a face; the text painted on it is the pair,
     // and it is strictly lighter than selected-bg, whose text is reviewed.
     '--ag-scope-bg',
+    // Keyboard highlight wash (D244): the same translucent-accent family, weaker
+    // than selected-bg so the reviewed selected face still binds; the text on it
+    // is the pair, and the active wash is only ever painted on non-selected rows.
+    '--ag-active-bg',
     // Not a colour at all: a blur radius in px, overridden to 0 by both HC blocks
     // so the frosted scrims withdraw there. That is a transparency policy, not a
     // contrast pair — there is no ratio to register, and a backdrop blur adds no

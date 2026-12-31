@@ -1358,6 +1358,10 @@ pub struct PushOptionsDto {
     /// Push All up to Here: use this commit as the branch tip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub up_to_here: Option<String>,
+    /// Push to this remote branch instead of the upstream's branch name.
+    /// `None` keeps the pre-existing `push <remote> <branch>` behaviour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_branch: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -3617,9 +3621,11 @@ mod tests {
             force_with_lease: false,
             tags: TagPushModeDto::None,
             up_to_here: Some("abc123".into()),
+            remote_branch: None,
         };
         let json = serde_json::to_value(&dto).unwrap();
         assert_eq!(json["upToHere"], "abc123");
+        assert!(json.get("remoteBranch").is_none());
         let without = serde_json::from_value::<PushOptionsDto>(serde_json::json!({
             "remote": null,
             "branch": "main",
@@ -3629,6 +3635,16 @@ mod tests {
         }))
         .unwrap();
         assert!(without.up_to_here.is_none());
+        assert!(without.remote_branch.is_none());
+
+        let targeted = PushOptionsDto {
+            remote_branch: Some("release".into()),
+            ..without
+        };
+        let json = serde_json::to_value(&targeted).unwrap();
+        assert_eq!(json["remoteBranch"], "release");
+        let back: PushOptionsDto = serde_json::from_value(json).unwrap();
+        assert_eq!(back.remote_branch.as_deref(), Some("release"));
     }
 
     #[test]

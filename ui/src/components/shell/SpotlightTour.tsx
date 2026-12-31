@@ -71,12 +71,14 @@ export function SpotlightTour() {
    * 2.13.5 「缺位的步骤跳过而不是指着空气」. Not once per open: the tour starts on the
    * welcome card, and its own copy tells the user the rest of the tour is inside the
    * repository, which is only
-   * true if opening a repository mid-tour reveals the five steps the welcome screen
-   * never had. Keying the re-resolution on the *set* of present anchors is what keeps
+   * true if opening a repository mid-tour reveals the steps the welcome screen never
+   * had. Keying the re-resolution on the *set* of present anchors is what keeps
    * this quiet: an ordinary repaint, a splitter drag, or a panel resizing changes no
    * anchor's existence, so the dots cannot renumber under the user's eyes. The
    * detached Diff pane is the other case this exists for — it mounts no commit panel
-   * and no status bar, and there the list is short by design.
+   * and no status bar, and there the list is short by design. The log filter and
+   * commit-list steps exist only on the Log tab (D246): switch tabs and the set of
+   * anchors changes, so the live list follows it.
    */
   useEffect(() => {
     if (!active) return;
@@ -234,6 +236,13 @@ export function SpotlightTour() {
         <div className="ag-tour-step">{t('tour.step', { current: clamped + 1, total: steps.length })}</div>
         <h2 className="ag-tour-title">{t(step.titleKey)}</h2>
         <p className="ag-tour-body">{t(step.bodyKey)}</p>
+        {step.pointKeys.length > 0 ? (
+          <ul className="ag-tour-points">
+            {step.pointKeys.map((key) => (
+              <li key={key}>{t(key)}</li>
+            ))}
+          </ul>
+        ) : null}
         <div className="ag-tour-dots" aria-hidden="true">
           {steps.map((entry, at) => (
             <span className={at === clamped ? 'ag-tour-dot is-current' : 'ag-tour-dot'} key={entry.id} />

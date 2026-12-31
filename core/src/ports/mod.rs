@@ -360,6 +360,25 @@ pub const E_SSH_KEY_REJECTED: &str = "E_SSH_KEY_REJECTED";
 /// credential wording.
 pub const E_CREDENTIAL_REJECTED: &str = "E_CREDENTIAL_REJECTED";
 
+/// `Diagnosis::CredentialHelperFailed` (measured: `.tmp/helperprobe169`, git
+/// 2.56.0.windows.2, `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`) — Git could not run the
+/// configured credential helper, so no credential was sent. The blocks close
+/// with `fatal: could not read Username for '…': terminal prompts disabled`,
+/// which is also the refused-credential wording, but the lines above name the
+/// helper: `git: 'credential-…' is not a git command`, a shell-slice
+/// `get: line 1: … command not found`, `warning: invalid credential line: …`, or
+/// the MSYS runtime dying before the helper starts (`*** fatal error -
+/// NtCreateDirectoryObject(…)`). The credential-step wording is also required:
+/// at low integrity (this repo directory once carried a Low label) MSYS's sh.exe
+/// dies the same way for any spawn, including git's own `sh.exe` starting a
+/// local `git-receive-pack`, and that block (`Could not read from remote
+/// repository`) stays `E_PUSH_FAILED`. Distinct from [`E_CREDENTIAL_REJECTED`]: the
+/// login dialog that code opens saves through the same helper chain, so it can
+/// neither explain nor fix a helper that will not run. Shared with
+/// `adapters/cli.rs`, which mints this code from the four sync classifiers
+/// ahead of `AUTH_MARKERS`.
+pub const E_CREDENTIAL_HELPER_FAILED: &str = "E_CREDENTIAL_HELPER_FAILED";
+
 /// `Diagnosis::ObjectCorrupt` (measured: corpus `corrupt_loose_*`,
 /// `corrupt_pack_*`, across rc 1/3/19/128). Distinct from [`E_INVALID_OBJECT`]:
 /// there the name was wrong, here the object store is damaged.
@@ -3972,7 +3991,18 @@ pub trait GitSync: Send {
         Err(GitError::not_implemented("GitSync::pull"))
     }
 
-    /// Push with the dialog's options (2.11.3): force-with-lease and tags.
+    /// Push with the dialog's options (2.11.3): force-with-lease, tags and an
+    /// optional target remote branch.
+    ///
+    /// `remote_branch` is the name on the remote side. `None` keeps the historical
+    /// behaviour (the local branch's name, or the configured upstream branch).
+    /// `Some(target)` with `target != branch` pushes
+    /// `refs/heads/<branch>:refs/heads/<target>`; with `target == branch` the
+    /// ordinary single-name refspec is used. An explicit target is pushed even
+    /// when the local branch has no upstream (`set_upstream` still decides
+    /// whether tracking is written). Implementations must not silently ignore
+    /// the target — the default returns `not_implemented` rather than pushing
+    /// somewhere else.
     fn push_with(
         &mut self,
         branch: &str,
@@ -3980,8 +4010,9 @@ pub trait GitSync: Send {
         set_upstream: bool,
         force_with_lease: bool,
         tags: TagPushMode,
+        remote_branch: Option<&str>,
     ) -> Result<PushReport, GitError> {
-        if force_with_lease || !matches!(tags, TagPushMode::None) {
+        if force_with_lease || !matches!(tags, TagPushMode::None) || remote_branch.is_some() {
             return Err(GitError::not_implemented("GitSync::push_with"));
         }
         self.push(branch, remote, set_upstream)
@@ -4008,12 +4039,19 @@ pub trait GitSync: Send {
     }
 
     /// Push All up to Here (2.11.3): pushes a specific commit as the branch tip.
+    ///
+    /// `remote_branch` is the remote-side name; `None` targets `<branch>`, and
+    /// `Some(target)` with `target != branch` pushes
+    /// `<commit>:refs/heads/<target>`. With force-with-lease the lease is taken
+    /// against that target's live remote tip (`ls-remote`), never the local
+    /// tracking ref: an explicit target need not have one.
     fn push_commit(
         &mut self,
         _remote: Option<&str>,
         _commit: Oid,
         _branch: &str,
         _force_with_lease: bool,
+        _remote_branch: Option<&str>,
     ) -> Result<PushReport, GitError> {
         Err(GitError::not_implemented("GitSync::push_commit"))
     }

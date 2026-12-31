@@ -168,9 +168,45 @@
 }
 
 /*
- * Progress as dots rather than a bar: the count is six, and a bar implies a
- * distance worth caring about. The current dot widens instead of only darkening so
- * position survives a colour-blind or high-contrast look at it.
+ * The points (D246): the body says what the highlighted surface is for, these
+ * name the verbs, menus and shortcuts inside it. A plain list rather than a
+ * paragraph on purpose — the reader scans a short list without having to parse
+ * three sentences to find one usable fact. The bullet is the accent dot so the
+ * list belongs to the ring above it, and the text stays one step quieter than
+ * the sentence it follows.
+ */
+.ag-tour-points {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ag-space-1);
+  margin: var(--ag-space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ag-tour-points li {
+  position: relative;
+  padding-left: var(--ag-space-3);
+  color: var(--ag-text-secondary);
+  font-size: var(--ag-font-size-sm);
+  line-height: var(--ag-leading-ui);
+}
+
+.ag-tour-points li::before {
+  content: '';
+  position: absolute;
+  left: var(--ag-space-1);
+  top: calc(var(--ag-font-size-sm) * var(--ag-leading-ui) / 2 - var(--ag-space-1-2) / 2);
+  width: var(--ag-space-1-2);
+  height: var(--ag-space-1-2);
+  border-radius: var(--ag-radius-circle);
+  background: var(--ag-accent-fill);
+}
+
+/*
+ * Progress as dots rather than a bar: a bar implies a distance worth caring
+ * about. The current dot widens instead of only darkening so position survives
+ * a colour-blind or high-contrast look at it.
  */
 .ag-tour-dots {
   display: flex;

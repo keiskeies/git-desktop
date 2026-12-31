@@ -6421,6 +6421,11 @@ export type PushOptionsDto_Deserialize = {
 	tags: TagPushModeDto,
 	/**  Push All up to Here: use this commit as the branch tip. */
 	upToHere?: string | null,
+	/**
+	 *  Push to this remote branch instead of the upstream's branch name.
+	 *  `None` keeps the pre-existing `push <remote> <branch>` behaviour.
+	 */
+	remoteBranch?: string | null,
 };
 
 export type PushOptionsDto_Serialize = {
@@ -6431,6 +6436,11 @@ export type PushOptionsDto_Serialize = {
 	tags: TagPushModeDto,
 	/**  Push All up to Here: use this commit as the branch tip. */
 	upToHere?: string,
+	/**
+	 *  Push to this remote branch instead of the upstream's branch name.
+	 *  `None` keeps the pre-existing `push <remote> <branch>` behaviour.
+	 */
+	remoteBranch?: string,
 };
 
 export type PushPreviewDto = {

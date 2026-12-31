@@ -2150,8 +2150,8 @@ export function CommitListPane() {
             '--ag-graph-gutter-w': `${gutterW}px`,
           } as CSSProperties
         }
-        // `data-ag-row-nav` opts into the shared focus ring in list-nav.css; the
-        // attribute (not a class) is the scope the ring's selector requires, and
+        // `data-ag-row-nav` opts into the shared keyboard wash in list-nav.css; the
+        // attribute (not a class) is the scope the wash's selector requires, and
         // this host sets it by hand because it wires the keyboard contract directly
         // instead of through `useListNav` (see the note above `activeRow`).
         data-ag-row-nav=""
@@ -2279,9 +2279,9 @@ export function CommitListPane() {
                     id={rowId(virtualRow.index)}
                     role="row"
                     aria-rowindex={virtualRow.index + (headerVisible ? 2 : 1)}
-                    // The highlight ring and the selection fill are two different
+                    // The highlight wash and the selection fill are two different
                     // facts on this surface: `is-active` marks where the arrow keys
-                    // are (and is what the list-nav.css ring keys on), `is-selected`
+                    // are (and is what the list-nav.css wash keys on), `is-selected`
                     // marks the Ctrl/Shift multi-pick. `aria-selected` follows the
                     // *selection* — a screen reader reading the active row must hear
                     // whether the user picked it, not merely where the caret sits.

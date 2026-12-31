@@ -1,4 +1,4 @@
-import { useMemo, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useMemo, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Checkbox } from 'antd';
 import { DoubleRightOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -21,6 +21,14 @@ import type { FileSyntax } from '../../lib/syntaxHighlight';
 
 export interface DiffViewProps {
   aligned: AlignedDiff;
+  /**
+   * Digits the line-number column must hold (lib/diffLayout.ts `gutterDigits`,
+   * 3..9). Written onto the view root as `--ag-diff-num-digits`; the gutter
+   * widths and the unified gutter track derive from it so a four-digit file
+   * never clips its leading digits (IDEA sizes the column to the file's widest
+   * line number).
+   */
+  numDigits: number;
   settings: DiffSettings;
   excluded: ReadonlySet<number>;
   onToggleInclude: (changeIndex: number) => void;
@@ -238,6 +246,7 @@ function bandStatus(row: DiffRow): string {
 
 export function SideBySideView({
   aligned,
+  numDigits,
   settings,
   excluded,
   onToggleInclude,
@@ -534,6 +543,11 @@ export function SideBySideView({
   ]
     .filter(Boolean)
     .join(' ');
+  // One inline custom property drives both gutter widths (through
+  // --ag-diff-num-w) and therefore every sticky offset that names them. It is
+  // written on the view root so the split panes, the wrap grid and the gutter
+  // head all inherit the same digit count.
+  const viewStyle = { '--ag-diff-num-digits': numDigits } as CSSProperties;
 
   const rowState = (row: DiffRow) =>
     [
@@ -602,7 +616,7 @@ export function SideBySideView({
     // when only one side overflows — the unequal THUMBS the user asked for
     // still appear, the client heights may not.
     return (
-      <div className={viewClass} tabIndex={-1}>
+      <div className={viewClass} style={viewStyle} tabIndex={-1}>
         {gutterHead}
         <div className="ag-sbs-body">
           <div className="ag-sbs-pane ag-sbs-pane-left" ref={scrollRef} tabIndex={0}>
@@ -657,7 +671,7 @@ export function SideBySideView({
   }
 
   return (
-    <div ref={scrollRef} className={viewClass} tabIndex={0}>
+    <div ref={scrollRef} className={viewClass} style={viewStyle} tabIndex={0}>
       {gutterHead}
       {items.map((item, pos) => {
         if (item.kind === 'gap') {

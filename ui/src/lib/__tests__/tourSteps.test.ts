@@ -22,14 +22,28 @@ test('tour step table: names an anchor for every step, so no step can point at n
   }
 });
 
-test('tour step table: cites distinct copy keys per step', () => {
+test('tour step table: cites distinct copy keys per step, including its points', () => {
   for (const step of TOUR_STEPS) {
     assert.match(step.titleKey, /^tour\.[a-z][A-Za-z]*$/);
     assert.match(step.bodyKey, /^tour\.[a-z][A-Za-z]*$/);
     assert.notEqual(step.titleKey, step.bodyKey);
+    assert.ok(step.pointKeys.length >= 2 && step.pointKeys.length <= 3, `${step.id} needs two or three points`);
+    for (const key of step.pointKeys) assert.match(key, /^tour\.[a-z][A-Za-z]*$/);
   }
-  const keys = TOUR_STEPS.flatMap((s) => [s.titleKey, s.bodyKey]);
+  const keys = TOUR_STEPS.flatMap((s) => [s.titleKey, s.bodyKey, ...s.pointKeys]);
   assert.equal(new Set(keys).size, keys.length);
+});
+
+test('tour step table: keeps the original six positions, because progress is a list index', () => {
+  assert.deepEqual(
+    TOUR_STEPS.slice(0, 6).map((s) => s.id),
+    ['welcome', 'branch', 'commit', 'diff', 'graph', 'status'],
+  );
+  assert.deepEqual(
+    TOUR_STEPS.slice(6).map((s) => s.id),
+    ['logFilter', 'history', 'sync'],
+  );
+  assert.equal(TOUR_STEPS.length, 9);
 });
 
 test('visibleSteps: keeps declared order when every anchor is live', () => {
@@ -37,9 +51,10 @@ test('visibleSteps: keeps declared order when every anchor is live', () => {
 });
 
 test('visibleSteps: drops absent anchors without renumbering the rest', () => {
-  // The detached Diff pane is the real case: no commit panel, no status bar
-  // (DESIGN.md 缺口二).
-  const live = visibleSteps((sel) => sel !== '.ag-commit-panel' && sel !== '.ag-statusbar');
+  // The detached Diff pane is the real case: no commit panel, no status bar and
+  // no title bar (DESIGN.md 缺口二).
+  const absent = new Set(['.ag-commit-panel', '.ag-statusbar', '.ag-log-toolbar', '.ag-log-scroll', '.ag-titlebar-actions']);
+  const live = visibleSteps((sel) => !absent.has(sel));
   assert.deepEqual(live.map((s) => s.id), ['welcome', 'branch', 'diff', 'graph']);
 });
 

@@ -187,6 +187,11 @@
      「you are reading this branch」. Equal washes would let each impersonate the
      other on a tree where both can be true at once. */
   --ag-scope-bg: color-mix(in srgb, var(--ag-accent) 7%, transparent);
+  /* Keyboard highlight wash (D244): where the arrow keys are, not what is
+     selected. Same accent family, weaker than the 14% selection by design —
+     never equal to it, and never layered on top of it (10% over 14% would
+     drop the secondary text on that row to 3.83). */
+  --ag-active-bg: color-mix(in srgb, var(--ag-accent) 10%, transparent);
   --ag-selected-text: var(--ag-text-primary);
   --ag-shadow-menu: 0 12px 32px rgba(15, 18, 24, 0.16);
   --ag-shadow-card: 0 1px 2px rgba(15, 18, 24, 0.05), 0 10px 28px rgba(15, 18, 24, 0.06);
@@ -205,10 +210,10 @@
   /* Ring the spotlight draws outside the anchor; tour.css paints it and
      lib/tourSteps.ts reads it, so the card's gap cannot drift from it. */
   --ag-tour-ring: 4px;
-  /* The card's width, not a rhythm value: a tour card holds two sentences and a
-     pair of buttons, and one that followed 字体 up would re-wrap copy written to
-     fit. 320px is the width that copy was measured at. */
-  --ag-tour-card-w: 320px;
+  /* The card's width, not a rhythm value: a tour card holds a sentence, two or
+     three points and a pair of buttons (D246), and one that followed 字体 up
+     would re-wrap copy written to fit. 384px is the width that copy was measured at. */
+  --ag-tour-card-w: 384px;
   --ag-scrollbar-thumb: #c6cad2;
   --ag-scrollbar-thumb-hover: #adb2bd;
 
@@ -300,13 +305,25 @@
   --ag-action-btn-h-dense: 28px;
   --ag-diff-tabs-h: 40px;
   --ag-diff-toolbar-h: 40px;
-  --ag-gutter-w: 48px; /* 2 x 24px line-number gutters */
+  --ag-gutter-w: 48px; /* legacy 2 x 24px pair; the live width is --ag-diff-num-w */
   /* IDEA puts the adopt arrow in the LEFT line-number gutter, ahead of the
      number, and the include checkbox in the RIGHT one, behind its number. The
      band between them is now only the block bracket, so its two controls are
      sized here once and the gutter widths are derived from the same tokens —
      a density edit cannot leave the control clipped in one gutter only. */
-  --ag-diff-num-w: 24px;
+  /* Line-number column width: the file's widest line number (in digits) times
+     the mono digit advance times the gutter font size, plus the right pad.
+     `--ag-diff-num-digits` is written per diff onto the .ag-diff-view root by
+     lib/diffLayout.ts `gutterDigits` (3-digit floor, 9-digit cap); the 3 here
+     is the floor fallback. The old fixed 24px gave a 20px content box, so a
+     4-digit number like 1178 (~29px at 12px mono) clipped its leading digits.
+     The advance is a unitless ratio so every consumer of the derived width
+     resolves to the same px regardless of its own font size. The chain is
+     re-declared on `.ag-diff-view` (app.css) so the per-diff digits actually
+     re-resolve it — a custom property is substituted where it is declared. */
+  --ag-diff-num-digits: 3;
+  --ag-diff-digit-advance: 0.62;
+  --ag-diff-num-w: calc(var(--ag-diff-num-digits) * var(--ag-diff-digit-advance) * var(--ag-font-size-gutter) + var(--ag-space-1));
   --ag-diff-left-gutter-w: calc(var(--ag-diff-num-w) + var(--ag-band-adopt-size));
   --ag-diff-right-gutter-w: calc(var(--ag-diff-num-w) + var(--ag-band-check-size) + var(--ag-space-1));
   --ag-band-w: 34px;
@@ -908,6 +925,8 @@
   --ag-hover-bg: color-mix(in srgb, var(--ag-accent) 12%, transparent);
   --ag-selected-bg: color-mix(in srgb, var(--ag-accent) 20%, transparent);
   --ag-scope-bg: color-mix(in srgb, var(--ag-accent) 10%, transparent); /* half of this mode's 20% */
+  /* Keyboard highlight wash (D244): weaker than the 20% selection, never stacked on it. */
+  --ag-active-bg: color-mix(in srgb, var(--ag-accent) 12%, transparent);
 
   /* 毛玻璃在本档归零（DESIGN.md 5.9 透明度行）。高对比档的工作是把一切边缘读清，
      而模糊的作用恰好相反 —— 它让边缘变软。遮罩本身仍按 --ag-overlay-bg 满额压暗，
@@ -1020,6 +1039,8 @@
   --ag-hover-bg: color-mix(in srgb, var(--ag-elevated-bg) 78%, transparent);
   --ag-selected-bg: color-mix(in srgb, var(--ag-accent) 26%, transparent);
   --ag-scope-bg: color-mix(in srgb, var(--ag-accent) 13%, transparent); /* half of 26% */
+  /* Keyboard highlight wash (D244): weaker than the 26% selection, never layered on top of it. */
+  --ag-active-bg: color-mix(in srgb, var(--ag-accent) 12%, transparent);
   --ag-selected-text: #ffffff;
   --ag-shadow-menu: 0 12px 32px rgba(0, 0, 0, 0.55);
   --ag-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 30px rgba(0, 0, 0, 0.28);
@@ -1097,6 +1118,8 @@
   --ag-hover-bg: color-mix(in srgb, var(--ag-accent) 12%, transparent);
   --ag-selected-bg: color-mix(in srgb, var(--ag-accent) 20%, transparent);
   --ag-scope-bg: color-mix(in srgb, var(--ag-accent) 10%, transparent); /* half of 20% */
+  /* Keyboard highlight wash (D244): weaker than the 20% selection, never stacked on it. */
+  --ag-active-bg: color-mix(in srgb, var(--ag-accent) 12%, transparent);
   /* 同上（亮色 HC 块）：本档模糊归零，遮罩不减。 */
   --ag-scrim-blur: 0px;
 }

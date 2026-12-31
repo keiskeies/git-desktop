@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App as AntApp, Button, Modal, Radio, Select, Spin, Tag } from 'antd';
+import { App as AntApp, Button, Dropdown, Input, Modal, Radio, Select, Spin, Tag } from 'antd';
+import type { MenuProps } from 'antd';
+import { DownOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/commands';
 import type {
@@ -24,13 +26,15 @@ import {
   type RejectedAction,
 } from '../../lib/pushRecovery';
 import { offerCredentialLogin, offerCredentialLoginFor } from '../../lib/authOps';
-import { messageKeyOf, refreshRepoState } from '../../lib/repoOps';
+import { messageKeyOf, refreshRepoState, validateRefName } from '../../lib/repoOps';
 import { foreignAuthorIds, PUSH_PREVIEW_LIMIT } from '../../lib/pushPreview';
 import { shortHash } from '../../lib/format';
 import { meFilterOf, useIdentityStore } from '../../store/identityStore';
 import { offerRecovery } from '../../lib/recoveryOps';
 import { pullMessageApi, reportPull } from '../../lib/pullReport';
+import { protectedPatternFor } from '../../lib/protectedBranches';
 import { DialogBody, DialogError, Field, OptionRow } from '../common/DialogForm';
+import { PushCommitFiles } from './PushCommitFiles';
 
 export interface PushDialogProps {
   open: boolean;
@@ -82,12 +86,24 @@ export function PushDialog({ open, branch, remote, upToHere, onClose }: PushDial
   const overridesStrategy = useSettingsStore(
     (state) => hasScalarOverride(repositoryOverrides(state.settings, repoRoot), 'updateStrategy'),
   );
+  // D245 ②: force push is disabled up-front for a protected branch, naming the
+  // pattern the rule matched. The engine still enforces this on its side.
+  const settings = useSettingsStore((state) => state.settings);
 
   const [remotes, setRemotes] = useState<RemoteEntryDto[]>([]);
   const [selectedBranch, setSelectedBranch] = useState('');
   const [selectedRemote, setSelectedRemote] = useState<string | null>(null);
-  const [setUpstream, setSetUpstream] = useState(false);
-  const [forceWithLease, setForceWithLease] = useState(false);
+  // D245 ①: the destination branch is its own field, initialised from the
+  // selected branch's upstream and editable inline. The local source branch
+  // above stays untouched; only the remote refspec changes.
+  const [targetBranch, setTargetBranch] = useState('');
+  const [targetEditing, setTargetEditing] = useState(false);
+  // D245 ②: `force` is an armed modifier for ONE push, not a persistent switch.
+  // Arming it from the split-button menu shows it on the main button; the next
+  // ordinary push (or reopening the dialog) starts from the ordinary state.
+  const [force, setForce] = useState(false);
+  // D245 ⑤: which preview commit, if any, has its changed files unfolded below.
+  const [selectedCommitId, setSelectedCommitId] = useState<string | null>(null);
   const [tags, setTags] = useState<TagPushMode>('none');
   const [preview, setPreview] = useState<PushPreviewDto | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -130,6 +146,14 @@ export function PushDialog({ open, branch, remote, upToHere, onClose }: PushDial
     [me, preview],
   );
 
+  const selectedLocal = branchTree?.local.find((entry) => entry.name === selectedBranch);
+  const hasUpstream = Boolean(selectedLocal?.upstream);
+  const upstreamBranch = selectedLocal?.upstream?.branch ?? selectedBranch;
+  const targetTrim = targetBranch.trim();
+  const targetError = selectedBranch ? validateRefName(targetTrim) : null;
+  const forceBlockedPattern = protectedPatternFor(settings, repoRoot, selectedBranch);
+  const forceActive = force && !forceBlockedPattern;
+
   useEffect(() => {
     if (!open || !repoId) return;
     setBusy(false);
@@ -142,10 +166,12 @@ export function PushDialog({ open, branch, remote, upToHere, onClose }: PushDial
     const initialBranch = branch ?? headName;
     setSelectedBranch(initialBranch);
     setSelectedRemote(remote);
-    setForceWithLease(false);
+    setForce(false);
+    setTargetEditing(false);
     setTags('none');
     const local = branchTree?.local.find((entry) => entry.name === initialBranch);
-    setSetUpstream(!local?.upstream);
+    setTargetBranch(local?.upstream?.branch ?? initialBranch);
+    setSelectedCommitId(null);
     void api
       .dispatch({ type: 'remotes', repoId })
       .then((result) => {
@@ -160,13 +186,21 @@ export function PushDialog({ open, branch, remote, upToHere, onClose }: PushDial
   const onBranchChange = (value: string) => {
     setSelectedBranch(value);
     const local = branchTree?.local.find((entry) => entry.name === value);
-    setSetUpstream(!local?.upstream);
+    setTargetBranch(local?.upstream?.branch ?? value);
+    setTargetEditing(false);
+    setSelectedCommitId(null);
+    setForce(false);
   };
 
   const options = (force: boolean): PushOptionsDto => ({
     remote: selectedRemote,
     branch: selectedBranch,
-    setUpstream,
+    // D245 ④: with no upstream the main button promises to establish tracking,
+    // so that promise IS the option; with an upstream nothing is written.
+    setUpstream: !hasUpstream,
+    // D245 ①/⑥: omit an identical target so the wire request is unchanged from
+    // before the target field existed.
+    remoteBranch: targetTrim !== selectedBranch ? targetTrim : undefined,
     forceWithLease: force,
     tags: upToHere ? 'none' : tags,
     ...(upToHere ? { upToHere } : {}),
@@ -194,6 +228,14 @@ export function PushDialog({ open, branch, remote, upToHere, onClose }: PushDial
       cancelled = true;
     };
   }, [open, repoId, selectedBranch]);
+
+  // D245 ⑤: a commit that vanished from a refreshed preview must not keep its
+  // file list open under a list that no longer contains it.
+  useEffect(() => {
+    if (selectedCommitId && !preview?.commits.some((commit) => commit.id === selectedCommitId)) {
+      setSelectedCommitId(null);
+    }
+  }, [preview, selectedCommitId]);
 
   const applyResult = async (
     result: PushResultDto,
@@ -284,13 +326,19 @@ export function PushDialog({ open, branch, remote, upToHere, onClose }: PushDial
   };
 
   const submit = async () => {
-    if (!repoId || busy || !selectedBranch) return;
+    if (!repoId || busy || autoRecovering !== null || !selectedBranch || targetError) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await api.dispatch({ type: 'push', repoId, options: options(forceWithLease) });
-      const ok = await applyResult(result, forceWithLease, () => void submit(), true);
-      if (ok) onClose();
+      const requestedForce = forceActive;
+      const result = await api.dispatch({ type: 'push', repoId, options: options(requestedForce) });
+      const ok = await applyResult(result, requestedForce, () => void submit(), true);
+      if (ok) {
+        // A push landed: it consumed the armed modifier, so the next main-button
+        // press is an ordinary push again (the open effect also resets this).
+        setForce(false);
+        onClose();
+      }
     } catch (failure) {
       if (offerCredentialLogin(failure, () => void submit())) return;
       setError(t(messageKeyOf(failure), { defaultValue: messageKeyOf(failure) }));
@@ -434,57 +482,176 @@ export function PushDialog({ open, branch, remote, upToHere, onClose }: PushDial
     }
   };
 
+  // D245 ②: one item only. A protected branch names the pattern that blocked it
+  // instead of hiding the item, so 「why can't I force push」 has an answer here.
+  const forceMenu: MenuProps = {
+    items: [
+      {
+        key: 'force',
+        disabled: Boolean(forceBlockedPattern),
+        label: (
+          <div className="ag-push-force-item">
+            <span>{t('sync.forcePush')}</span>
+            {forceBlockedPattern ? (
+              <span className="ag-push-force-item-hint is-blocked">
+                {t('sync.forcePushProtected', { pattern: forceBlockedPattern })}
+              </span>
+            ) : null}
+            <span className="ag-push-force-item-hint">{t('sync.forcePushHint')}</span>
+          </div>
+        ),
+      },
+    ],
+    onClick: ({ key }) => {
+      if (key === 'force' && !forceBlockedPattern) setForce(true);
+    },
+  };
+
   return (
     <>
       <Modal
         open={open && rejected === null}
         title={t('sync.pushTitle')}
         onCancel={onClose}
-        onOk={() => void submit()}
-        okText={t('shell.push')}
-        cancelText={t('context.cancel')}
-        confirmLoading={busy || autoRecovering !== null}
         width={480}
         destroyOnHidden
         className="ag-sync-dialog"
+        footer={
+          <div className="ag-push-footer">
+            <Button onClick={onClose}>{t('context.cancel')}</Button>
+            <div className="ag-push-split">
+              <Button
+                type="primary"
+                loading={busy || autoRecovering !== null}
+                disabled={!selectedBranch || busy || autoRecovering !== null || Boolean(targetError)}
+                onClick={() => void submit()}
+              >
+                <span>{hasUpstream ? t('shell.push') : t('sync.pushWithUpstream')}</span>
+                {forceActive ? (
+                  <span className="ag-push-force-state">{t('sync.pushForceEnabled')}</span>
+                ) : null}
+              </Button>
+              <Dropdown
+                menu={forceMenu}
+                trigger={['click']}
+                disabled={!selectedBranch || busy || autoRecovering !== null || Boolean(targetError)}
+              >
+                <Button
+                  className="ag-push-caret"
+                  aria-label={t('sync.forcePush')}
+                  aria-haspopup="menu"
+                  disabled={!selectedBranch || busy || autoRecovering !== null || Boolean(targetError)}
+                >
+                  <DownOutlined />
+                </Button>
+              </Dropdown>
+            </div>
+          </div>
+        }
       >
         <DialogBody onSubmit={() => void submit()}>
-          <Field label={t('sync.branchLabel')}>
-            <div data-enter-skip>
+          <Field
+            label={t('sync.pushTargetLabel')}
+            hint={
+              remotes.length === 0
+                ? t('sync.noRemotes')
+                : t('sync.pushTargetHint', { branch: selectedBranch })
+            }
+            error={targetError ? t(targetError) : undefined}
+          >
+            {/* D245 ①: the whole target is one line — local branch → remote/target.
+                Both names are the control that changes them; the target name is a
+                button that turns into an Input in place. The local branch is never
+                edited here: only the refspec's remote side changes. */}
+            <div className="ag-push-target-row" data-enter-skip>
               <Select
+                className="ag-push-branch-select"
+                variant="borderless"
                 size="small"
+                style={{ width: 'auto' }}
+                aria-label={t('sync.branchLabel')}
                 value={selectedBranch || undefined}
                 onChange={onBranchChange}
                 options={localBranches.map((entry) => ({ value: entry.name, label: entry.name }))}
                 placeholder={t('sync.branchLabel')}
                 showSearch
+                popupMatchSelectWidth={false}
               />
+              <span className="ag-push-target-arrow" aria-hidden="true">
+                →
+              </span>
+              {remotes.length === 0 ? null : (
+                <>
+                  <Select
+                    className="ag-push-remote-select"
+                    variant="borderless"
+                    size="small"
+                    style={{ width: 'auto' }}
+                    aria-label={t('sync.remoteLabel')}
+                    value={selectedRemote ?? undefined}
+                    onChange={(value) => setSelectedRemote(value)}
+                    options={remotes.map((entry) => ({ value: entry.name, label: entry.name, url: entry.url }))}
+                    optionRender={(option) => (
+                      <span className="ag-push-remote-option">
+                        <span>{option.data.label}</span>
+                        <span className="ag-push-remote-url">{option.data.url}</span>
+                      </span>
+                    )}
+                    placeholder={t('sync.noRemotes')}
+                    showSearch
+                    popupMatchSelectWidth={false}
+                  />
+                  <span className="ag-push-target-slash" aria-hidden="true">
+                    /
+                  </span>
+                </>
+              )}
+              {targetEditing ? (
+                <Input
+                  size="small"
+                  className="ag-push-target-input"
+                  data-enter-skip
+                  autoFocus
+                  value={targetBranch}
+                  aria-label={t('sync.pushTargetLabel')}
+                  status={targetError ? 'error' : undefined}
+                  onChange={(event) => setTargetBranch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      event.stopPropagation();
+                      setTargetBranch(upstreamBranch);
+                      setTargetEditing(false);
+                    } else if (event.key === 'Enter') {
+                      event.stopPropagation();
+                      setTargetEditing(false);
+                    }
+                  }}
+                  onBlur={() => setTargetEditing(false)}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="ag-push-target-name"
+                  aria-label={t('sync.pushTargetEdit')}
+                  title={t('sync.pushTargetEdit')}
+                  onClick={() => setTargetEditing(true)}
+                >
+                  {targetTrim || selectedBranch}
+                </button>
+              )}
+              {hasUpstream && targetTrim !== upstreamBranch ? (
+                <Button
+                  size="small"
+                  type="link"
+                  onClick={() => {
+                    setTargetBranch(upstreamBranch);
+                    setTargetEditing(false);
+                  }}
+                >
+                  {t('sync.pushTargetReset')}
+                </Button>
+              ) : null}
             </div>
-          </Field>
-
-          <Field label={t('sync.remoteLabel')} hint={remotes.length === 0 ? t('sync.noRemotes') : undefined}>
-            <div data-enter-skip>
-              <Select
-                size="small"
-                value={selectedRemote ?? undefined}
-                onChange={(value) => setSelectedRemote(value)}
-                options={remotes.map((entry) => ({ value: entry.name, label: `${entry.name}  ${entry.url}` }))}
-                placeholder={t('sync.noRemotes')}
-                showSearch
-              />
-            </div>
-            {/* DESIGN.md :496 「Push 无 remote 时出现 Define remote」. The primary action
-                of the empty state opens the EXISTING Manage Remotes dialog — one
-                add-remote implementation (D52③), no nested form here. That swap is
-                the single-slot dialog store working as designed (uiStore.ts:112-116,
-                the precedent being the credential dialog's slot takeover), so this
-                component unmounts. Accepted cost, weighed deliberately: the remote
-                field sits at the top of the dialog and the empty-state hint is the
-                first thing the user sees, so a user with zero remotes has almost
-                never filled anything valuable yet; and re-entering Push afterwards
-                is one click in the status bar or title-bar menu (gitMenuOps.ts:152).
-                The remote list the reopened Push fetches on mount (the `open`
-                effect above) therefore cannot go stale to an empty list. */}
             {remotes.length === 0 ? (
               <div data-enter-skip>
                 <Button size="small" type="primary" onClick={() => openDialog({ kind: 'remotes' })}>
@@ -509,7 +676,15 @@ export function PushDialog({ open, branch, remote, upToHere, onClose }: PushDial
                 <span className="ag-secondary">{t('common.loading')}</span>
               ) : preview && preview.commits.length > 0 ? (
                 preview.commits.map((commit) => (
-                  <div key={commit.id} className="ag-push-preview-row">
+                  <button
+                    key={commit.id}
+                    type="button"
+                    className={`ag-push-preview-row${selectedCommitId === commit.id ? ' is-selected' : ''}`}
+                    aria-pressed={selectedCommitId === commit.id}
+                    onClick={() =>
+                      setSelectedCommitId((current) => (current === commit.id ? null : commit.id))
+                    }
+                  >
                     <code>{shortHash(commit.id)}</code>
                     <span>{commit.summary}</span>
                     {foreignAuthors.has(commit.id) ? (
@@ -520,7 +695,7 @@ export function PushDialog({ open, branch, remote, upToHere, onClose }: PushDial
                         *
                       </span>
                     ) : null}
-                  </div>
+                  </button>
                 ))
               ) : (
                 <span className="ag-secondary">{t('sync.pushPreviewEmpty')}</span>
@@ -529,33 +704,29 @@ export function PushDialog({ open, branch, remote, upToHere, onClose }: PushDial
             {foreignAuthors.size > 0 ? (
               <span className="ag-secondary">{t('sync.pushPreviewForeignLegend')}</span>
             ) : null}
+            {selectedCommitId ? <PushCommitFiles repoId={repoId} commitId={selectedCommitId} /> : null}
           </Field>
 
-          <div className="ag-option-list" role="group" aria-label={t('sync.pushFlags')}>
-            <OptionRow
-              checked={setUpstream}
-              label={t('sync.setUpstream')}
-              description={t('sync.setUpstreamDesc')}
-              onToggle={setSetUpstream}
-            />
-            <OptionRow
-              checked={forceWithLease}
-              label={t('sync.forceWithLease')}
-              description={t('sync.forceWithLeaseDesc')}
-              onToggle={setForceWithLease}
-            />
-          </div>
-
           <Field label={t('sync.tagsLabel')}>
-            <Radio.Group
-              value={upToHere ? 'none' : tags}
-              disabled={Boolean(upToHere)}
-              onChange={(event) => setTags(event.target.value as TagPushMode)}
-            >
-              <Radio value="none">{t('sync.tagsNone')}</Radio>
-              <Radio value="all">{t('sync.tagsAll')}</Radio>
-              <Radio value="current_branch">{t('sync.tagsCurrent')}</Radio>
-            </Radio.Group>
+            <div className="ag-push-tags">
+              <OptionRow
+                checked={!upToHere && tags !== 'none'}
+                disabled={Boolean(upToHere)}
+                disabledReason={upToHere ? t('sync.pushTagsUpToHereDisabled') : undefined}
+                label={t('sync.pushTagsChoice')}
+                onToggle={(checked) => setTags(checked ? 'all' : 'none')}
+              />
+              {!upToHere && tags !== 'none' ? (
+                <Radio.Group
+                  aria-label={t('sync.pushTagsChoice')}
+                  value={tags}
+                  onChange={(event) => setTags(event.target.value as TagPushMode)}
+                >
+                  <Radio value="all">{t('sync.tagsAll')}</Radio>
+                  <Radio value="current_branch">{t('sync.tagsCurrent')}</Radio>
+                </Radio.Group>
+              ) : null}
+            </div>
           </Field>
 
           {autoRecovering ? (
@@ -594,12 +765,15 @@ export function PushDialog({ open, branch, remote, upToHere, onClose }: PushDial
           >
             <Radio value="rebase">{t('sync.pushRejectedRebase')}</Radio>
             <Radio value="merge">{t('sync.pushRejectedMerge')}</Radio>
-            <Radio value="force" disabled={!forceWithLease}>
-              {forceWithLease
+            <Radio value="force" disabled={!forceActive}>
+              {forceActive
                 ? t('sync.pushRejectedForce')
-                : `${t('sync.pushRejectedForce')} — ${t('sync.forceNotEnabled')}`}
+                : `${t('sync.pushRejectedForce')} — ${t('sync.pushRejectedForceDisabled')}`}
             </Radio>
           </Radio.Group>
+          {!forceActive ? (
+            <span className="ag-dialog-hint">{t('sync.pushRejectedForceHow')}</span>
+          ) : null}
           <div className="ag-option-list" role="group" aria-label={t('sync.pushRejectedRememberGroup')}>
             <OptionRow
               checked={rememberStrategy && rejectedAction !== 'force'}
