@@ -46,7 +46,7 @@ semver = "1"
 # gate — `CreateJobObjectW` is `#[cfg(feature = "Win32_Security")]` in the crate because
 # its first parameter is `*const SECURITY_ATTRIBUTES`, and the feature pulls in
 # only the `Win32` root module already enabled by the features above.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_Security"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_Security"] }
 # `statvfs(2)` behind the same free-space read on the unix targets (DESIGN.md
 # 4.11 ships macOS and Linux, so the read cannot be Windows-only). Reachable on
 # every unix family — `src/unix/mod.rs`, not a Linux-only module — and already in
