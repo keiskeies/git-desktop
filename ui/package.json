@@ -22,7 +22,7 @@
     "test": "node --test --import ./scripts/test-loader.mjs \"src/**/__tests__/**/*.test.ts\" \"src/**/__tests__/**/*.test.tsx\""
   },
   "dependencies": {
-    "@ant-design/icons": "^5.5.1",
+    "@ant-design/icons": "^6.3.4",
     "@tanstack/react-virtual": "^3.10.8",
     "@tauri-apps/api": "^2.1.0",
     "@tauri-apps/plugin-dialog": "^2.2.0",
